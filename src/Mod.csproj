@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <AssemblyName>$(ModName)</AssemblyName>
+    <RootNamespace>AccessMod</RootNamespace>
+    <DebugType>embedded</DebugType>
+    <PathMap>$(MSBuildProjectDirectory)=src</PathMap>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+  </PropertyGroup>
+  <Target Name="WriteModInfo" BeforeTargets="CoreCompile">
+    <PropertyGroup>
+      <ModInfoFile>$(IntermediateOutputPath)ModInfo.g.cs</ModInfoFile>
+      <ModInfoText>
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("$(ModName)Bridge")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("HookCheck")]
+namespace AccessMod
+{
+    /// &lt;summary&gt;Generated from Directory.Build.props.&lt;/summary&gt;
+    internal static class ModInfo
+    {
+        public const string Name = "$(ModName)", Id = "$(ModName.ToLower())", Version = "$(ModVersion)";
+    }
+}</ModInfoText>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(ModInfoFile)" Lines="$(ModInfoText.Replace(';','%3B'))" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup><Compile Include="$(ModInfoFile)" /></ItemGroup>
+  </Target>
+  <ItemGroup>
+    <Reference Include="$(LoaderCore)\BepInEx.dll" Private="false" />
+    <Reference Include="$(LoaderCore)\0Harmony.dll" Private="false" />
+    <Reference Include="$(Managed)\Assembly-CSharp.dll" Private="false" />
+    <Reference Include="$(Managed)\Assembly-CSharp-firstpass.dll" Private="false" />
+    <Reference Include="$(Managed)\UnityEngine.dll" Private="false" />
+    <Reference Include="$(Managed)\UnityEngine.*Module.dll" Private="false" />
+    <Reference Include="$(Managed)\UnityEngine.UI.dll" Private="false" />
+    <Reference Include="$(Managed)\Unity.TextMeshPro.dll" Private="false" />
+    <Reference Include="$(Managed)\Unity.InputSystem.dll" Private="false" />
+    <Reference Include="$(Managed)\Unity.Localization.dll" Private="false" />
+    <Reference Include="$(Managed)\Unity.ResourceManager.dll" Private="false" />
+    <Reference Include="$(Managed)\DOTween.dll" Private="false" />
+    <Reference Include="$(Managed)\netstandard.dll" Private="false" />
+  </ItemGroup>
+</Project>

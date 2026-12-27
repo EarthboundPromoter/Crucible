@@ -1,0 +1,13 @@
+<Project>
+  <!-- The one place the mod's name and version live. The code gets them through the generated ModInfo class, and
+       the build and install scripts read them from this file. -->
+  <PropertyGroup>
+    <ModName>Crucible</ModName>
+    <ModVersion>0.5.0</ModVersion>
+    <Version>$(ModVersion)</Version>
+    <LangVersion>9.0</LangVersion>
+    <GameDir>C:\Program Files (x86)\Steam\steamapps\common\SpellRogue</GameDir>
+    <Managed>$(GameDir)\SpellRogue_Data\Managed</Managed>
+    <LoaderCore Condition="'$(LoaderCore)' == ''">$(GameDir)\BepInEx\core</LoaderCore>
+  </PropertyGroup>
+</Project>
