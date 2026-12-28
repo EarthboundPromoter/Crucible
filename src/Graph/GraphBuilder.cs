@@ -85,6 +85,16 @@ namespace WrathAccess.UI.Graph
 
         private static object AutoStopKey(int index) => "stop#" + index;
 
+        private object[] _joined;
+
+        /// <summary>Added for Crucible: up and down lead on from the last row of one of these stops to the next, and back. Each is entered
+        /// where it was left, and one with nothing in it is passed over.</summary>
+        public GraphBuilder JoinStops(params object[] keys)
+        {
+            _joined = keys;
+            return this;
+        }
+
         // ---- stops / regions ----
 
         /// <summary>Start a new Tab-stop; nodes added from here belong to it. <paramref name="key"/> must be
@@ -295,6 +305,7 @@ namespace WrathAccess.UI.Graph
                 ? _start
                 : render.Order[0].Id;
             StampPositions();
+            render.JoinedStops = _joined;
             return render;
         }
 
@@ -386,8 +397,10 @@ namespace WrathAccess.UI.Graph
             foreach (var key in keys) Stamp(groups[key]);
         }
 
-        private static void Stamp(List<GraphNode> siblings)
+        // Changed for Crucible: a node that speaks for its own place is neither numbered nor counted.
+        private static void Stamp(List<GraphNode> all)
         {
+            var siblings = all.FindAll(n => !n.Vtable.SpeaksOwnPosition);
             if (siblings.Count < 2) return;
             for (int i = 0; i < siblings.Count; i++)
             {

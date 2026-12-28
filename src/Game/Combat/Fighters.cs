@@ -6,6 +6,7 @@ using Wiz;
 using Wiz.Combat;
 using Wiz.Enemies;
 using Wiz.UI;
+using Wiz.Utility;
 
 namespace AccessMod
 {
@@ -71,14 +72,27 @@ namespace AccessMod
         public static int ShownMaxHealth(HealthBar bar) => MaxHealth.Of(bar);
 
         /// <summary>The little pictures by the health bar, each with its number if it has one.</summary>
-        public static IEnumerable<string> Statuses(Unit unit)
+        public static IEnumerable<string> Statuses(Unit unit) => ShownStatuses(unit).Select(StatusText);
+
+        public static List<StatusEffect> ShownStatuses(Unit unit) => unit.statusEffects.Where(status => status?.gizmo != null
+            && status.gizmo.gameObject.activeInHierarchy && status.entry.statusPresentation != StatusEffectPresentation.Hidden).ToList();
+
+        public static string StatusText(StatusEffect status)
         {
-            foreach (var status in unit.statusEffects.ToList())
-            {
-                if (status?.gizmo == null || !status.gizmo.gameObject.activeInHierarchy || status.entry.statusPresentation == StatusEffectPresentation.Hidden) continue;
-                var name = status.entry.nameLoc.Get();
-                yield return status.entry.statusPresentation == StatusEffectPresentation.Number ? name + " " + StatusCount.Of(status.gizmo) : name;
-            }
+            var name = status.entry.nameLoc.Get();
+            return status.entry.statusPresentation == StatusEffectPresentation.Number ? name + " " + StatusCount.Of(status.gizmo) : name;
+        }
+
+        public static bool IsBlock(StatusEffectEntry entry) => entry.gizmoType == StatusEffectEntry.GizmoType.Block;
+
+        private static StatusEffectEntry _block;
+
+        /// <summary>How much Block is drawn on someone now, under the game's name for it.</summary>
+        public static string Block(Unit unit)
+        {
+            var has = ShownStatuses(unit).FirstOrDefault(s => IsBlock(s.entry));
+            if (_block == null) _block = has?.entry ?? Entries.LoadAll(alsoLoadExcluded: true).OfType<StatusEffectEntry>().FirstOrDefault(e => IsBlock(e) && e.name == "Block");
+            return S("block.now", has == null ? 0 : StatusCount.Of(has.gizmo), Speech.Clean((has?.entry ?? _block)?.nameLoc.Get()));
         }
 
         public static IEnumerable<Passage> StatusDetails(Unit unit)

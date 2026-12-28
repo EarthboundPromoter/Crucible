@@ -7,7 +7,9 @@ using AccessMod.Core;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using Wiz.MainMenu;
 using Wiz.UI;
+using Wiz.UI.Summary;
 using WrathAccess.UI.Graph;
 
 namespace AccessMod
@@ -40,7 +42,7 @@ namespace AccessMod
 
             var cards = Cards.Under(root).Where(c => !owners.Values.Any(o => c.Gizmo.transform.IsChildOf(o) || o.IsChildOf(c.Gizmo.transform))).ToList();
             // A text comes before the first control that is laid out after it, so a title is met on the way to what it is over.
-            var texts = Loose(root, owners.Values, cards).ToList();
+            var texts = Loose(root, owners.Values, cards).Where(t => !IsWizardLevel(t) && Unwritten.Line(t) != null).ToList();
             var places = controls.Select(c => Place(owners[c], root.transform)).ToList();
             var before = texts.ToLookup(t =>
             {
@@ -53,7 +55,7 @@ namespace AccessMod
                 foreach (var text in before[at])
                 {
                     var shown = text;
-                    b.AddLabel(ControlId.ForObject(text), () => Texts.Of(shown));
+                    b.AddLabel(ControlId.ForObject(text), () => Texts.Shown(shown) ? Unwritten.Line(shown) : null);
                 }
             }
             if (controls.Count > 0) Labels(0);
@@ -89,17 +91,23 @@ namespace AccessMod
             int length = 0;
             foreach (var text in Loose(root, owners.Values, Cards.Under(root)))
             {
-                yield return text.text;
+                var line = Unwritten.Line(text);
+                if (line == null) continue;
+                yield return line;
                 length += text.text.Length;
                 if (length > 500) yield break;
             }
         }
 
         public static List<Selectable> Usable(IEnumerable<Selectable> reachable) =>
-            reachable.Where(s => s != null && s.isActiveAndEnabled && !(s is Scrollbar)).Distinct().ToList();
+            reachable.Where(s => s != null && !(s is Scrollbar) && (s.isActiveAndEnabled || Unwritten.Run(s) != null)).Distinct().ToList();
 
         /// <summary>The run in the pause menu is numbers whose meaning is in their place, so RunPanels.Info reads it.</summary>
         public static bool IsRunInfo(Component part) => part != null && part.GetComponentInParent<Wiz.UI.Pause.RunInfoMenu>() != null;
+
+        /// <summary>The wizard's level at the end of a run, which RunPanels.Level reads.</summary>
+        private static bool IsWizardLevel(TMP_Text text) => text.GetComponentInParent<SummaryUi>() is SummaryUi end
+            && (text == end.wizardNameText || text.GetComponentInParent<WizardLevelGizmo>() != null);
 
         private static IEnumerable<TMP_Text> Loose(Component root, ICollection<Transform> owned, List<Card> cards) =>
             Texts.Under(root).Where(t => !IsRunInfo(t) && !owned.Any(o => t.transform.IsChildOf(o)) && !cards.Exists(c => t.transform.IsChildOf(c.Gizmo.transform)));
@@ -150,15 +158,19 @@ namespace AccessMod
 
         // ---- one control ----
 
-        public static NodeVtable Of(Card card) => new Item(() => string.Join(", ", card.Short().Where(s => !string.IsNullOrEmpty(s))))
-            .Then(card.Text).Details(card.Details);
+        public static Item Of(Card card) => new Item(() => card.Name).With(() => string.Join(", ", card.Facts().Where(s => !string.IsNullOrEmpty(s))))
+            .Text(card.Text).With(() => Needs(card)).Details(card.Details).Sentences();
+
+        private static string Needs(Card card) => Composer.Join(". ", card.Needs().Select(Speech.Clean));
 
         public static Item Control(Selectable control, Transform owner, Func<string> label = null)
         {
+            if (label == null && Unwritten.Run(control) is RunHistoryGizmo run) return Unwritten.RunRow(run);
             var cards = Cards.Under(owner);
-            var value = ValueText(control, owner);
+            var beside = Unwritten.SliderBeside(control, out var amount);
+            var value = amount ?? ValueText(control, owner);
             // What it is comes before what is written by it, such as a price.
-            string Drawn() => Composer.Join(", ", cards.SelectMany(card => card.Short()).Select(Speech.Clean));
+            string Drawn() => Composer.Join(", ", cards.SelectMany(card => card.Short).Select(Speech.Clean));
             var item = label != null ? new Item(label) : cards.Count > 0 ? new Item(Drawn).With(() => Label(control, owner, value)) : new Item(() => Label(control, owner, value));
             switch (control)
             {
@@ -177,11 +189,18 @@ namespace AccessMod
                     item.With(() => S("control.edit")).Live(() => field.text);
                     break;
             }
-            item.Live(() => Marked(owner, Selected) ? S("control.selected") : null);
+            if (beside != null) item.Live(() => amount.text).Adjust((sign, large) => Slide(beside, sign));
+            item.Live(() => Marked(owner, Selected) || Unwritten.IsOpenElement(control) || Unwritten.IsActiveProfile(control) ? S("control.selected") : null);
+            item.With(() => Marked(owner, New) ? S("control.new") : null);
             item.With(() => Marked(owner, Locked) ? S("control.locked") : null);
             item.With(() => Marked(owner, Completed) ? S("control.completed") : null);
             item.With(() => control.IsInteractable() ? null : S("control.unavailable"));
-            foreach (var card in cards) item.Then(card.Text);
+            foreach (var one in cards)
+            {
+                var card = one;
+                item.Text(card.Text).With(() => Needs(card));
+            }
+            if (cards.Count > 0) item.Sentences();
             if (label == null && cards.Count == 0) item.Then(() => About(control, owner, value));
             return item.Press(() => Press(control)).Details(() => Details(owner, cards));
         }
@@ -210,7 +229,8 @@ namespace AccessMod
                     return;
                 default:
                     // Only in the spell book does a click on one buy it.
-                    if (control.GetComponentInParent<UpgradeBox>() != null) Speech.Notice("book.only-shown");
+                    if (Unwritten.CannotAfford(control)) Speech.Notice("shop.cannot-afford");
+                    else if (control.GetComponentInParent<UpgradeBox>() != null) Speech.Notice("book.only-shown");
                     else Act.Click(control);
                     return;
             }
@@ -238,6 +258,7 @@ namespace AccessMod
 
         private static string Label(Selectable control, Transform owner, TMP_Text value)
         {
+            if (Unwritten.IsSearch(control)) return S("control.search");
             var cards = Cards.Under(owner);
             var texts = Texts.Under(owner)
                 .Where(t => t != value && !(control is TMP_InputField) && !cards.Exists(c => t.transform.IsChildOf(c.Gizmo.transform)))
@@ -269,7 +290,9 @@ namespace AccessMod
         private static Passage NamedByTooltip(Selectable control, Transform owner, TMP_Text value)
         {
             if (Texts.Under(owner).Any(t => t != value) || Beside(control, value) != null) return null;
-            var tooltip = Texts.TooltipsUnder(owner).FirstOrDefault();
+            // While a draft is open the game switches off the tooltips of the rewards behind it, which are all the name they have.
+            var tooltip = Texts.TooltipsUnder(owner).FirstOrDefault() ?? (owner.GetComponentInChildren<RewardGizmo>() is RewardGizmo reward && reward.tooltipSupplier != null
+                ? Texts.Tooltips(reward.tooltipSupplier.GetTooltips()).FirstOrDefault() : null);
             return tooltip == null || !string.IsNullOrEmpty(tooltip.Title) ? tooltip : new Passage(tooltip.Body, null);
         }
 
@@ -314,6 +337,7 @@ namespace AccessMod
         // ---- what a control shows by a mark alone ----
 
         internal static readonly Regex Selected = new Regex("^_?((selected|pick(ed)?|active|toggled|using)(Highlight|Marker|Overlay|Mark|Image)|checkMark)$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        internal static readonly Regex New = new Regex("^_?(newlyUnlockMarker|newStuffFX)$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
         internal static readonly Regex Locked = new Regex("^_?(lock(ed)?(Image|Marker|Icon|Overlay)|unlockableOverlay)$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
         internal static readonly Regex Completed = new Regex("^_?completionMarker$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 

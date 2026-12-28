@@ -38,22 +38,34 @@ namespace AccessMod
         [HarmonyPatch(typeof(EffectPreviewHelper), "GetInstanceText")]
         private static class Effect
         {
-            private static void Postfix(string __result)
+            private static void Postfix(IGrouping<string, PreviewInstance> grp, string __result) => Hook.Run("preview effect", () =>
             {
-                if (!string.IsNullOrWhiteSpace(__result)) Effects.Add(__result.Trim());
+                if (!string.IsNullOrWhiteSpace(__result)) Effects[__result.Trim()] = Kind(grp.First().type);
+            });
+        }
+
+        private static readonly Dictionary<string, EffectKind> Effects = new Dictionary<string, EffectKind>();
+
+        private static EffectKind Kind(PreviewInstanceType type)
+        {
+            switch (type)
+            {
+                case PreviewInstanceType.Damage:
+                case PreviewInstanceType.HealthLoss: return EffectKind.Damage;
+                case PreviewInstanceType.Heal: return EffectKind.Heal;
+                case PreviewInstanceType.StatusEffect: return EffectKind.Status;
+                default: return EffectKind.Other;
             }
         }
 
-        private static readonly HashSet<string> Effects = new HashSet<string>();
-
-        private static IEnumerable<string> Split(string text)
+        private static IEnumerable<PreviewEffect> Split(string text)
         {
             text = text.Trim();
             while (text.Length > 0)
             {
                 var rest = text;
-                var next = Effects.Where(e => rest == e || rest.StartsWith(e + " ", System.StringComparison.Ordinal)).OrderByDescending(e => e.Length).FirstOrDefault() ?? rest;
-                yield return next;
+                var next = Effects.Keys.Where(e => rest == e || rest.StartsWith(e + " ", System.StringComparison.Ordinal)).OrderByDescending(e => e.Length).FirstOrDefault() ?? rest;
+                yield return new PreviewEffect { Text = Texts.Brackets(next), Kind = Effects.TryGetValue(next, out var kind) ? kind : EffectKind.Other };
                 text = rest.Substring(next.Length).TrimStart();
             }
         }
@@ -88,6 +100,9 @@ namespace AccessMod
             Speech.Raise(() => reply);
         }
 
+        /// <summary>The spell whose effect is being drawn: the one looking for a target, or the one the held die is over.</summary>
+        private static Spell Casting => Targeting.Caster as Spell ?? Host.Node?.Id.Reference as Spell;
+
         /// <summary>The same choices as PreviewHandler.ShowEffectResults makes about what to draw.</summary>
         private static PreviewShown Read()
         {
@@ -110,7 +125,8 @@ namespace AccessMod
                 if (change.healthResult != change.unit.health)
                 {
                     if (change.healthResult <= 0) For(change.unit).DeathWord = AbstractDataTable<LocTable>.I.previewUi.killLoc.Get();
-                    else For(change.unit).Health = change.healthResult;
+                    For(change.unit).Before = change.unit.health;
+                    For(change.unit).Health = change.healthResult;
                 }
                 foreach (var status in change.statusChanges)
                 {
@@ -118,14 +134,20 @@ namespace AccessMod
                     var has = change.unit.GetStatus(status.statusEffect);
                     bool block = status.statusEffect.gizmoType == StatusEffectEntry.GizmoType.Block;
                     bool drawn = has?.gizmo != null ? block || status.stacksResult < has.Stacks : block;
-                    if (drawn) For(change.unit).Statuses.Add(new KeyValuePair<string, string>(status.statusEffect.nameLoc.Get(), status.stacksResult.ToString()));
+                    int before = has?.Stacks ?? 0;
+                    if (drawn) For(change.unit).Statuses.Add(new StatusShown { Status = status.statusEffect.nameLoc.Get(), Change = status.statusEffect.statusPresentation == StatusEffectPresentation.Number ? status.stacksResult - before : (int?)null,
+                        Now = status.stacksResult, Gone = status.stacksResult == 0, IsBlock = block });
                 }
             }
             foreach (var text in results.entityTexts)
-                if (text.Key != null && !string.IsNullOrEmpty(text.Value)) For(text.Key).Texts.AddRange(Split(text.Value).Select(Texts.Brackets));
+                if (text.Key != null && !string.IsNullOrEmpty(text.Value)) For(text.Key).Effects.AddRange(Split(text.Value));
             foreach (var change in results.entityChanges.OfType<EffectResults.SpellChange>())
-                if (change.usesResult != change.spell.usesLeft && !change.spell.Data.HasUnlimitedUses)
-                    preview.Uses.Add(new KeyValuePair<string, int>(Fighters.NameOf(change.spell), change.usesResult));
+            {
+                int moved = change.usesResult - change.spell.usesLeft;
+                // Casting always takes one charge from the spell that is cast. Anything else is worth saying.
+                if (moved == 0 || change.spell.Data.HasUnlimitedUses || moved == -1 && change.spell == Casting) continue;
+                preview.Charges.Add(new StatusShown { Status = Fighters.NameOf(change.spell), Change = moved, Now = change.usesResult });
+            }
             return preview;
         }
     }

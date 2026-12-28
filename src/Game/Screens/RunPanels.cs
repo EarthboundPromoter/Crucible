@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using TMPro;
 using AccessMod.Core;
@@ -51,58 +52,78 @@ namespace AccessMod
             b.AddItem(ControlId.ForObject(value), more(new Item(() => Texts.Under(menu).TakeWhile(t => t != value).LastOrDefault()?.text).With(() => Texts.Of(value))));
         }
 
-        public static void Potions(GraphBuilder b, GameSession session)
+        private static readonly Member<PotionPanel, List<PotionSlotGizmo>> PotionSlots = new Member<PotionPanel, List<PotionSlotGizmo>>("_slots");
+
+        /// <summary>Every potion slot, the empty ones too.</summary>
+        public static List<KeyValuePair<ControlId, Item>> Potions(GameSession session)
         {
+            var list = new List<KeyValuePair<ControlId, Item>>();
             var panel = session.sessionUi?.potionPanel;
-            if (!Texts.Shown(panel)) return;
-            foreach (var one in panel.gizmos.OrderBy(p => p.Key.slotIndex))
+            if (!Texts.Shown(panel)) return list;
+            var slots = PotionSlots.Of(panel);
+            for (int i = 0; i < slots.Count; i++)
             {
-                var gizmo = one.Value;
-                if (!Texts.Shown(gizmo)) continue;
-                var card = Cards.Of(gizmo);
-                b.AddItem(ControlId.ForObject(gizmo), new Item(() => string.Join(", ", card.Short().Where(s => !string.IsNullOrEmpty(s))))
-                    .Then(card.Text).Details(card.Details).Press(() => Act.Click(gizmo.button)));
+                if (!Texts.Shown(slots[i])) continue;
+                var gizmo = panel.gizmos.FirstOrDefault(p => p.Key.slotIndex == i).Value;
+                var item = Texts.Shown(gizmo) ? Reader.Of(Cards.Of(gizmo)).Press(() => Act.Click(gizmo.button)) : new Item(() => S("potion.empty"));
+                list.Add(new KeyValuePair<ControlId, Item>(ControlId.ForObject(slots[i]), item));
             }
+            return list;
         }
 
+        /// <summary>What stays on the screen through a run. A sighted player can look at it, and mostly use it, from everywhere.</summary>
+        /// <param name="inFight">Health and potions have places of their own on the board.</param>
         public static void Build(GraphBuilder b, GameSession session, bool inFight)
         {
             var ui = session.sessionUi;
             if (ui == null) return;
-            b.BeginStop("panel").PushContext(S("region.panel"));
+            var row = new List<KeyValuePair<ControlId, Item>>();
+            void Put(ControlId id, Item item) => row.Add(new KeyValuePair<ControlId, Item>(id, item.Unplaced()));
 
             var back = HiddenWindow()?.hideButton;
-            if (back != null) b.AddItem(ControlId.ForObject(back), Reader.Control(back, back.transform));
+            if (back != null) Put(ControlId.ForObject(back), Reader.Control(back, back.transform));
 
             if (!inFight && Texts.Shown(ui.wizardPanel))
-                b.AddItem(ControlId.ForObject(ui.wizardPanel), new Item(() => Texts.Of(ui.wizardPanel.wizardName))
+                Put(ControlId.ForObject(ui.wizardPanel), new Item(() => Texts.Of(ui.wizardPanel.wizardName))
                     .Live(() => S("fighter.health", Fighters.ShownHealth(ui.wizardPanel.healthBar), Fighters.ShownMaxHealth(ui.wizardPanel.healthBar))));
+
+            var book = ui.spellBookButtonPanel;
+            if (Texts.Shown(book) && Texts.Shown(book.spellBookButton))
+                Put(ControlId.ForObject(book), new Item(() => S("book.name"))
+                    .Live(() => Texts.Shown(book.shardsBox) ? session.state.Shards + " " + S(session.state.Shards == 1 ? "panel.shard" : "panel.shards") : null)
+                    .Press(() => Act.Click(book.spellBookButton)));
 
             var resources = ui.resourcePanel;
             if (Texts.Shown(resources))
             {
-                Amount(b, "gold", resources.goldLabel, resources.goldTooltip, "panel.gold");
-                Amount(b, "crystals", resources.crystalsLabel, resources.crystalsTooltip, "panel.crystals");
+                if (Texts.Shown(resources.goldLabel)) Put(ControlId.Structural("gold"), Amount(resources.goldLabel, resources.goldTooltip, "panel.gold"));
+                if (Texts.Shown(resources.crystalsLabel)) Put(ControlId.Structural("crystals"), Amount(resources.crystalsLabel, resources.crystalsTooltip, "panel.crystals"));
             }
 
-            var book = ui.spellBookButtonPanel;
-            if (Texts.Shown(book) && Texts.Shown(book.spellBookButton))
-                b.AddItem(ControlId.ForObject(book), new Item(() => S("book.name"))
-                    .Live(() => Texts.Shown(book.shardsBox) ? session.state.Shards + " " + S("panel.shards") : null)
-                    .Press(() => Act.Click(book.spellBookButton)));
-
-            if (!inFight) Potions(b, session);
+            if (!inFight) row.AddRange(Potions(session).Select(p => new KeyValuePair<ControlId, Item>(p.Key, p.Value.Unplaced())));
 
             if (Texts.Shown(ui.artifactsPanel))
-                foreach (var one in ui.artifactsPanel.gizmos.Values.Where(g => Texts.Shown(g)).ToList()) Add(b, Cards.Of(one));
+                foreach (var one in ui.artifactsPanel.gizmos.Values.Where(g => Texts.Shown(g))) Put(ControlId.ForObject(one), Reader.Of(Cards.Of(one)));
 
             if (Texts.Shown(ui.mutatorPanel))
             {
-                foreach (var one in ui.mutatorPanel.mutatorGizmos.Values.Where(g => Texts.Shown(g)).ToList()) Add(b, Cards.Of(one));
-                Tipped(b, ui.mutatorPanel.mutationStageGizmo);
-                Tipped(b, ui.mutatorPanel.gameModeGizmo);
+                foreach (var one in ui.mutatorPanel.mutatorGizmos.Values.Where(g => Texts.Shown(g))) Put(ControlId.ForObject(one), Reader.Of(Cards.Of(one)));
+                foreach (var one in new UnityEngine.Component[] { ui.mutatorPanel.mutationStageGizmo, ui.mutatorPanel.gameModeGizmo })
+                    if (Texts.Shown(one)) Put(ControlId.ForObject(one), Tipped(one));
             }
-            b.PopContext();
+            FightBoard.Row(b, "run", "region.panel", row);
+        }
+
+        /// <summary>Beside a window that covers what is under it, but not the bar along the top. It is a group of its own, and the window is where
+        /// the player starts.</summary>
+        public static void Over(GraphBuilder b)
+        {
+            var session = GameSessionManager.Session;
+            if (session?.sessionUi == null || !Scenes.IsOpen(Scenes.Combat) && !Scenes.IsOpen(Scenes.World)) return;
+            // The pause menu, and what is opened from it, covers the bar as well.
+            if (Menus.I.openPopups.Any(p => p is PausePopup)) return;
+            try { Build(b, session, false); }
+            catch (System.Exception e) { Plugin.Log.LogError("[run] left out: " + e); }
         }
 
         /// <summary>A window the player has slid out of the way to look at the map. Nothing else can be done until it is back, and only its
@@ -117,21 +138,13 @@ namespace AccessMod
             return popup != null && Act.Click(popup.hideButton);
         }
 
-        private static void Amount(GraphBuilder b, string id, TMPro.TMP_Text label, TooltipSupplier tooltip, string name)
-        {
-            if (!Texts.Shown(label)) return;
-            b.AddItem(ControlId.Structural(id), new Item(() => S(name)).Live(() => Texts.Of(label)).Details(() => Texts.Tooltips(tooltip)));
-        }
-
-        private static void Add(GraphBuilder b, Card card) => b.AddItem(ControlId.ForObject(card.Gizmo), Reader.Of(card));
+        private static Item Amount(TMP_Text label, TooltipSupplier tooltip, string name) =>
+            new Item(() => S(name)).Live(() => Texts.Of(label)).Details(() => Texts.Tooltips(tooltip));
 
         /// <summary>A picture whose tooltip is all it says.</summary>
-        private static void Tipped(GraphBuilder b, UnityEngine.Component gizmo)
-        {
-            if (!Texts.Shown(gizmo)) return;
-            b.AddItem(ControlId.ForObject(gizmo), new Item(() => Texts.TooltipsUnder(gizmo).Select(t => string.IsNullOrEmpty(t.Title) ? t.Body : t.Title).FirstOrDefault())
+        public static Item Tipped(UnityEngine.Component gizmo) =>
+            new Item(() => Texts.TooltipsUnder(gizmo).Select(t => string.IsNullOrEmpty(t.Title) ? t.Body : t.Title).FirstOrDefault())
                 .Then(() => Texts.TooltipsUnder(gizmo).Where(t => !string.IsNullOrEmpty(t.Title)).Select(t => t.Body).FirstOrDefault())
-                .Details(() => Texts.TooltipsUnder(gizmo)));
-        }
+                .Details(() => Texts.TooltipsUnder(gizmo));
     }
 }

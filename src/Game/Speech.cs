@@ -27,6 +27,9 @@ namespace AccessMod
         /// <summary>One piece of the game's text as it would be spoken, for logs and comparisons.</summary>
         public static string Clean(string text) => _composer.Clean(text);
 
+        /// <summary>The same, one entry for each line the game draws.</summary>
+        public static List<string> Lines(string text) => _composer.Lines(text);
+
         public static string Name(Fighter who) => _composer.Name(who);
         public static string Die(DieState die) => _composer.Die(die);
 

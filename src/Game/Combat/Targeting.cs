@@ -21,6 +21,9 @@ namespace AccessMod
         /// <summary>The arrow is out and our cursor answers for the mouse.</summary>
         public static bool Active => _ours && _cursor != null && _screen != null && IsUp(_screen.Combat);
 
+        /// <summary>What is looking for its target.</summary>
+        public static Entity Caster => _screen != null && IsUp(_screen.Combat) ? _screen.Targets.item : null;
+
         public static bool IsUp(CombatHandler combat) =>
             combat?.controls?.targets != null && combat.targetArrow != null && combat.targetArrow.IsShowing;
 
@@ -145,28 +148,28 @@ namespace AccessMod
                 yield return Targets.selectAmount > 1 ? Plugin.Strings.Get("target.choose-many", Targets.selectAmount) : Plugin.Strings.Get("target.choose");
             }
 
+            private bool Valid(Entity entity) => Targets.GetSelectableEntities().Contains(entity);
+
+            /// <summary>All of the fight can be read. Only what is a target can be chosen.</summary>
             public override void Build(GraphBuilder b)
             {
                 var choices = Targets.GetSelectableEntities().Where(e => e != null).ToList();
-                var ordered = choices.OfType<Enemy>().OrderBy(e => e.positionIndex).Cast<Entity>().Concat(choices.Where(e => !(e is Enemy))).ToList();
-                var ids = new List<ControlId>();
-                foreach (var entity in ordered)
-                {
-                    var target = entity;
-                    var item = CombatNodes.For(Combat, target)
-                        .Live(() => Targets.GetSelectionState(target).HasFlag(SelectionState.Selected) ? Plugin.Strings.Get("target.picked") : null)
-                        .Press(() => Choose(target));
-                    var id = ControlId.ForObject(target);
-                    ids.Add(id);
-                    b.AddItem(id, item);
-                }
-                CombatNodes.Sideways(b, ids);
+                new FightBoard(Combat, Mark, entity => () => Choose(entity)).Build(b, choices);
                 var sticky = Combat.controls.stickyTarget;
-                if (sticky != null && choices.Contains(sticky)) b.SetStart(ControlId.ForObject(sticky));
+                var start = sticky != null && choices.Contains(sticky) ? sticky : choices.OfType<Enemy>().OrderBy(e => e.positionIndex).FirstOrDefault() ?? choices.FirstOrDefault();
+                if (start != null) b.SetStart(ControlId.ForObject(start));
             }
+
+            private string Mark(Entity entity) => !Valid(entity) ? Plugin.Strings.Get("die.invalid")
+                : Targets.GetSelectionState(entity).HasFlag(SelectionState.Selected) ? Plugin.Strings.Get("target.picked") : null;
 
             private void Choose(Entity target)
             {
+                if (!Valid(target))
+                {
+                    Speech.Notice("target.invalid");
+                    return;
+                }
                 Plugin.Log.LogInfo("[act] target " + Speech.Clean(Fighters.Name(target)));
                 Point(target);
                 _confirm = true;
@@ -178,7 +181,7 @@ namespace AccessMod
             public override void Moved(GraphNode from, GraphNode to)
             {
                 _confirm = false;
-                if (to?.Id.Reference is Entity entity) Point(entity);
+                Point(to?.Id.Reference is Entity entity && Valid(entity) ? entity : null);
             }
 
             public override bool Back()

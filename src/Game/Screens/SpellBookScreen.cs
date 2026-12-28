@@ -6,6 +6,7 @@ using Wiz;
 using Wiz.Rituals;
 using Wiz.UI;
 using Wiz.UI.Draggables;
+using Wiz.Utility;
 using Wiz.WorldMap.Utils;
 using WrathAccess.UI.Graph;
 
@@ -63,6 +64,7 @@ namespace AccessMod
             if (_book.closeButton != null && _book.closeButton.isActiveAndEnabled)
                 b.AddItem(ControlId.ForObject(_book.closeButton), new Item(() => S("control.close")).Press(() => Act.Click(_book.closeButton)));
             b.PopContext();
+            RunPanels.Over(b);
         }
 
         private void SpellRow(GraphBuilder b, SpellSlotGizmo slot)
@@ -71,7 +73,7 @@ namespace AccessMod
             if (slot.isLocked)
             {
                 bool next = slot.state.slotIndex == Session.state.Wizard.spellBookSlots && Session.state.Shards > 0 && !Locked;
-                b.AddItem(id, new Item(() => S("book.slot", slot.state.slotIndex + 1)).With(() => S("book.locked"))
+                b.AddItem(id, new Item(() => S("book.slot", slot.state.slotIndex + 1)).Unplaced().With(() => S("book.locked"))
                     .With(() => next ? Cost(Eco.GetUpgradeSpellbookSlotsCost(Session, Session.state.Wizard.spellBookSlots)) : null)
                     .Press(() => { if (next) Buy(slot.upgradeBox, id, "book.unlocked"); else Speech.Notice("book.locked"); }));
                 return;
@@ -99,12 +101,12 @@ namespace AccessMod
             b.EndRow();
         }
 
-        private Item Slot(BookSlotGizmo slot, int index, Func<Card> card) => new Item(() => card()?.Name ?? S("book.empty"))
-            .With(() => S("book.slot", index + 1))
-            .With(() => card() is Card c ? Composer.Join(", ", c.Short().Skip(1).Select(Speech.Clean)) : null)
+        private Item Slot(BookSlotGizmo slot, int index, Func<Card> card) => new Item(() => Cards.Numbered(index + 1, card()?.Name ?? S("book.empty")))
             .With(() => Selling && slot.Held != null ? Sale(slot.Held) : null)
             .Live(() => _carried != null && slot.Held == _carried ? S("die.held") : null)
-            .Then(() => card()?.Text())
+            .Text(() => card()?.Text())
+            .With(() => card() is Card c ? Composer.Join(". ", c.Needs().Select(Speech.Clean)) : null)
+            .Sentences().Unplaced()
             .Details(() => card()?.Details() ?? new List<Passage>())
             .Press(() => Press(slot));
 
@@ -114,7 +116,17 @@ namespace AccessMod
             .With(() => augment.stages[0].overrideSlots ? Cards.Slots(augment.stages[0].diceSlots) : null)
             .With(() => augment.MaxLevel > 1 ? S("sign.of", spell.GetAugmentLevel(augment) + 1, augment.MaxLevel) : null)
             .With(() => Cost(augment.shardCost))
+            .Text(() => Upgraded(spell, augment))
+            .Sentences()
             .Press(() => Buy(box, row, "book.upgraded"));
+
+        /// <summary>The spell as it would be, which the game shows on the card while a shard is held over the box.</summary>
+        private static string Upgraded(SpellData spell, Augment augment)
+        {
+            var copy = new SpellData(spell);
+            copy.SetAugmentLevel(augment, spell.GetAugmentLevel(augment) + 1);
+            return EffectDescriptions.GetDescription(copy, DescArgs.AllowSkipNames);
+        }
 
         private static string Cost(int shards) => shards == 1 ? S("item.shard") : S("item.shards", shards);
 

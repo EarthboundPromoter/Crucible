@@ -18,6 +18,9 @@ namespace AccessMod
         private int _round = -1;
         private bool _stale;    // the game refreshed the board since the last look
 
+        /// <summary>The player has been handed the board at least once.</summary>
+        public bool Begun => _round >= 0;
+
         public TurnWatch(CombatHandler combat)
         {
             _combat = combat;
@@ -46,6 +49,7 @@ namespace AccessMod
             if (!turn && !_stale) return;
             _stale = false;
             Hits.Settle();
+            Hits.TurnBegun();
 
             if (_round < 0)
             {
@@ -106,7 +110,7 @@ namespace AccessMod
                     Who = new Fighter { Id = gizmo, Name = Cards.Of(gizmo.miniMutatorGizmo).Name },
                     Effects = Texts.Under(gizmo.intentGizmo).Select(t => t.text).ToList(),
                 });
-            foreach (var trigger in CombatScreen.RollTriggers(combat))
+            foreach (var trigger in FightBoard.RollTriggers(combat))
                 lines.Add(new IntentShown
                 {
                     Who = new Fighter { Id = trigger, Name = Plugin.Strings.Get("die", trigger.Stacks) },

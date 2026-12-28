@@ -20,6 +20,7 @@ namespace AccessMod.Core
         public List<string> Parts = new List<string>();     // what the control is, short
         public List<string> After = new List<string>();     // its longer text, said after it and cut by the next move
         public int Index, Count;                            // place among its neighbours; 0 when it has none worth saying
+        public bool Sentences;                              // each part ends like a sentence: it is a card, and one part is its text
         public bool Waits;                                  // the game moved the focus, so nothing is cut
     }
 

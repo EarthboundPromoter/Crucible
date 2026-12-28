@@ -14,7 +14,7 @@
 #include <vector>
 #include <functional>
 
-#define INSTALLER_VERSION "0.5.0"
+#define INSTALLER_VERSION "0.6.0"
 
 // ---- the mod and the game, in one place
 #define GAME_TITLE L"SpellRogue"

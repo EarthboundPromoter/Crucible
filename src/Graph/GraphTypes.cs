@@ -141,6 +141,12 @@ namespace WrathAccess.UI.Graph
         /// <summary>Set when this node's announcements already include its list position (the adapter's
         /// composed element messages do), so the announcer doesn't append the auto-stamped one.</summary>
         public bool SpeaksOwnPosition;
+
+        /// <summary>Added for Crucible: the parts are joined as sentences and not as a list.</summary>
+        public bool Sentences;
+
+        /// <summary>Added for Crucible: the control's card, line by line, the name first. Null = it has none.</summary>
+        public Func<List<string>> Lines;
     }
 
     /// <summary>A directed edge to another node, with an optional spoken transition line (a "lane
@@ -218,6 +224,9 @@ namespace WrathAccess.UI.Graph
         /// <summary>Declaration order — drives stop/region cycling and type-ahead scan order.</summary>
         public readonly List<GraphNode> Order = new List<GraphNode>();
 
+        /// <summary>Added for Crucible: stops drawn one under another, top to bottom, which up and down lead between.</summary>
+        public IReadOnlyList<object> JoinedStops;
+
         public GraphNode NodeAt(ControlId key)
         {
             if (key == null) return null;
@@ -238,6 +247,9 @@ namespace WrathAccess.UI.Graph
 
         /// <summary>The down-right total order from the previous render. Null on first render.</summary>
         public List<ControlId> KeyOrder;
+
+        /// <summary>Added for Crucible: the stop each node was in, in the previous render.</summary>
+        public Dictionary<ControlId, object> LastStops;
 
         /// <summary>If set, focus jumps here on the next render when present (consumed either way).</summary>
         public ControlId NextSuggestedMove;

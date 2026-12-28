@@ -45,8 +45,12 @@ namespace AccessMod
         /// <summary>Longer text, sent after the rest as its own message.</summary>
         public const string After = "after";
 
+        /// <summary>What a card says it does, in its place in the line. It is longer text too, and follows the same switch.</summary>
+        public const string Body = "body";
+
         private readonly List<NodeAnnouncement> _parts = new List<NodeAnnouncement>();
         private readonly NodeVtable _table = new NodeVtable();
+        private Func<IEnumerable<Core.Passage>> _details;
 
         public Item(Func<string> label) => Say(label, AnnouncementKinds.Label);
         public Item(string label) : this(() => label) { }
@@ -75,6 +79,29 @@ namespace AccessMod
 
         public Item Then(Func<string> text) => Say(text, After);
 
+        public Item Text(Func<string> text) => Say(text, Body);
+
+        /// <summary>A card: its parts are said as sentences.</summary>
+        public Item Sentences()
+        {
+            _table.Sentences = true;
+            return this;
+        }
+
+        /// <summary>Said without its place among its neighbours, and not counted there.</summary>
+        public Item Unplaced()
+        {
+            _table.SpeaksOwnPosition = true;
+            return this;
+        }
+
+        /// <summary>The card line by line, when it is another than the parts and the details one after the other.</summary>
+        public Item Lines(Func<List<string>> read)
+        {
+            _table.Lines = read;
+            return this;
+        }
+
         public Item Press(Action action)
         {
             _table.OnActivate = action;
@@ -90,15 +117,33 @@ namespace AccessMod
         /// <summary>What the details key reads.</summary>
         public Item Details(Func<IEnumerable<Core.Passage>> read)
         {
+            _details = read;
             _table.OnTooltip = () => DetailsList.Show(read(), _parts.Select(part => part.Text()));
             return this;
         }
 
         public Item If(bool condition, Func<Item, Item> more) => condition ? more(this) : this;
 
+        /// <summary>Each fact a line, each thing it does a line, and then what isn't in the spoken line at all.</summary>
+        private List<string> Card()
+        {
+            var lines = new List<string>();
+            foreach (var part in _parts)
+                if (part.Kind == After || part.Kind == Body) lines.AddRange(Speech.Lines(part.Text()));
+                else lines.Add(Speech.Clean(part.Text()));
+            if (_details != null) lines.AddRange(Extra(_details(), _parts.Select(part => part.Text())));
+            return lines.Where(line => line.Length > 0).ToList();
+        }
+
+        /// <summary>What kind of thing it is, which has no title, comes before what its terms mean.</summary>
+        public static IEnumerable<string> Extra(IEnumerable<Core.Passage> passages, IEnumerable<string> heard) =>
+            Core.Passage.Fresh(passages, heard, Speech.Clean).OrderBy(p => string.IsNullOrEmpty(p.Title) ? 0 : 1)
+                .Select(p => Core.Composer.Join(". ", new[] { Speech.Clean(p.Title), Speech.Clean(p.Body) }));
+
         public static implicit operator NodeVtable(Item item)
         {
             item._table.Announcements = item._parts;
+            if (item._table.Lines == null) item._table.Lines = item.Card;
             return item._table;
         }
     }

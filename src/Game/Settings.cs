@@ -9,10 +9,12 @@ namespace AccessMod
     {
         private static readonly Dictionary<Category, ConfigEntry<bool>> Spoken = new Dictionary<Category, ConfigEntry<bool>>();
         private static ConfigFile _config;
-        private static ConfigEntry<bool> _intentsAtTurnStart, _previewOnFocus;
+        private static ConfigEntry<bool> _intentsAtTurnStart, _previewOnFocus, _countdownMax, _blockLeft;
 
         public static bool IntentsAtTurnStart => _intentsAtTurnStart.Value;
         public static bool PreviewOnFocus => _previewOnFocus.Value;
+        public static bool CountdownMax => _countdownMax.Value;
+        public static bool BlockLeft => _blockLeft.Value;
 
         public static void Bind(ConfigFile config)
         {
@@ -31,6 +33,10 @@ namespace AccessMod
                 "Say one line for each enemy when your turn starts. When false, only changes during the turn are said. The intents key always tells them all.");
             _previewOnFocus = config.Bind("Combat", "PreviewOnFocus", true,
                 "While a die is held, say the preview the game draws for the spell you land on. When false, only the preview key says it.");
+            _countdownMax = config.Bind("Combat", "AlwaysSayCountdownMax", false,
+                "Say what a countdown starts from also after it has gone down: 3 left, 8 max. When false, only 3 left.");
+            _blockLeft = config.Bind("Combat", "SayBlockLeft", false,
+                "After each blocked hit, say how much Block is left: You block 5, 5 left. The Block key says it at any time.");
         }
 
         private static void Add(Category category, string description) =>
@@ -39,11 +45,19 @@ namespace AccessMod
         /// <summary>Replies to the mod's own keys have no switch.</summary>
         public static bool Speaks(Category category) => !Spoken.TryGetValue(category, out var entry) || entry.Value;
 
+        /// <summary>Bindings that shipped once and now clash with others. A config file that still holds one gets the new one.</summary>
+        private static readonly Dictionary<string, string> Retired = new Dictionary<string, string>
+        {
+            { "First", "key:Home, key:Ctrl+UpArrow" },
+            { "Last", "key:End, key:Ctrl+DownArrow" },
+        };
+
         /// <summary>A command's bindings, separated by commas in the config file.</summary>
         public static List<Binding> Bindings(string command, string defaults)
         {
             var entry = _config.Bind("Controls", command, defaults,
                 "Separate alternatives with commas. Examples: key:Tab, key:Shift+Tab, key:Ctrl+LeftArrow. Number keys are Digit1 to Digit9.");
+            if (Retired.TryGetValue(command, out var old) && entry.Value == old) entry.Value = defaults;
             try { return Parse(entry.Value); }
             catch (FormatException e)
             {

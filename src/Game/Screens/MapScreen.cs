@@ -43,6 +43,8 @@ namespace AccessMod
             if (Map.setup == null || Map.grid?.HexGrid == null || Map.MapData == null) return;
             var rows = Map.MapData.gameplayTiles.GroupBy(t => t.layer).OrderByDescending(g => g.Key).Select(g => g.OrderBy(X).ToList()).ToList();
 
+            RunPanels.Build(b, _session, false);
+            b.JoinStops("run", "map");
             b.BeginStop("map").PushContext(S("region.map"), positions: false);
             foreach (var row in rows)
             {
@@ -70,8 +72,6 @@ namespace AccessMod
                 if (_stood != null) Host.FocusSoon(ControlId.ForObject(next));
                 _stood = stands;
             }
-
-            RunPanels.Build(b, _session, false);
         }
 
         private static GameplayTile Nearest(List<GameplayTile> row, GameplayTile to) => row.OrderBy(t => System.Math.Abs(X(t) - X(to))).First();

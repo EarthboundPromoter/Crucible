@@ -45,12 +45,22 @@ namespace AccessMod.Core
         public string Text;
     }
 
+    /// <summary>Block took some or all of a hit.</summary>
+    public sealed class BlockShown : SpeechEvent
+    {
+        public Fighter Who;
+        public int Blocked;
+        public int? Left;       // set when it is to be said
+        public bool Broken;
+    }
+
     public sealed class StatusShown : SpeechEvent
     {
         public Fighter Who;
         public string Status;
-        public string Stacks;   // as the game shows them; null when it shows no number
-        public bool Gone;
+        public int? Change;     // null when the game shows no number
+        public int Now;
+        public bool Gone, IsBlock;
     }
 
     public sealed class FighterDied : SpeechEvent
@@ -83,22 +93,32 @@ namespace AccessMod.Core
         public Ending Ending;
     }
 
+    public enum EffectKind { Other, Damage, Heal, Status }
+
+    /// <summary>One effect as the game draws it: a number and a picture.</summary>
+    public sealed class PreviewEffect
+    {
+        public string Text;
+        public EffectKind Kind;
+    }
+
     /// <summary>What the game draws over the board to show what would happen.</summary>
     public sealed class PreviewShown : SpeechEvent
     {
         public sealed class Outcome
         {
             public Fighter Who;
+            public int Before;
             public int? Health;         // set only when it would change
             public string DeathWord;    // the game's own word, drawn instead of the number
-            public List<KeyValuePair<string, string>> Statuses = new List<KeyValuePair<string, string>>();
-            public List<string> Texts = new List<string>();     // each effect on them, as the game words it
+            public List<StatusShown> Statuses = new List<StatusShown>();
+            public List<PreviewEffect> Effects = new List<PreviewEffect>();
         }
 
         public List<Outcome> Outcomes = new List<Outcome>();
-        public List<KeyValuePair<string, int>> Uses = new List<KeyValuePair<string, int>>();
+        public List<StatusShown> Charges = new List<StatusShown>();     // of a spell: its name, and what they change by and to
         public string Note;
-        public bool Empty => Outcomes.Count == 0 && Uses.Count == 0 && string.IsNullOrEmpty(Note);
+        public bool Empty => Outcomes.Count == 0 && Charges.Count == 0 && string.IsNullOrEmpty(Note);
     }
 
     /// <summary>A fight opened, with everyone standing in it.</summary>
@@ -119,6 +139,12 @@ namespace AccessMod.Core
     public sealed class FighterActs : SpeechEvent
     {
         public Fighter Who;
+    }
+
+    /// <summary>One line of the mod's reply that is worded already.</summary>
+    public sealed class LineShown : SpeechEvent
+    {
+        public string Text;
     }
 
     /// <summary>The dice that can still be used.</summary>

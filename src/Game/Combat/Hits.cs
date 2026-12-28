@@ -37,6 +37,18 @@ namespace AccessMod
             return taken;
         }
 
+        /// <summary>Between one side's turn and the other's. Block that runs out then does so by itself, each time.</summary>
+        private static bool _between;
+
+        public static void TurnBegun() => _between = false;
+
+        private static void Changed(StatusShown status)
+        {
+            if (Merger.Took(status, Settings.BlockLeft)) return;
+            if (status.IsBlock && _between && (status.Gone || status.Change < 0)) return;
+            Merger.Status(status);
+        }
+
         private static void Tell(SpeechEvent e)
         {
             Merger.Flush();
@@ -73,8 +85,20 @@ namespace AccessMod
             private static void Postfix(PopText popText, Entity entity) => Hook.Run("pop text", () =>
             {
                 if (popText?.config == null || entity != null && entity.IsCopy) return;
+                if (entity != null && Blocked(popText.text) is int blocked)
+                {
+                    Merger.Block(new BlockShown { Who = Fighters.Of(entity), Blocked = blocked });
+                    return;
+                }
                 Merger.Pop(new PopShown { Who = entity == null ? null : Fighters.Of(entity), Text = Texts.Brackets(popText.text) });
             });
+        }
+
+        /// <summary>The game writes "Blocked 5" over whoever blocked. This is that line taken apart again.</summary>
+        private static int? Blocked(string text)
+        {
+            var word = AbstractDataTable<LocTable>.I.popTexts.blockedLoc.Get();
+            return text != null && text.StartsWith(word + " ", StringComparison.Ordinal) && int.TryParse(text.Substring(word.Length), out int amount) ? amount : (int?)null;
         }
 
         /// <summary>Text that pops up somewhere on the screen. The game's refusals come this way.</summary>
@@ -109,17 +133,20 @@ namespace AccessMod
                 if (!(____entityWithStacks is StatusEffect status) || status.IsCopy || !Fighters.IsReal(status.Combat)) return;
                 if (status.gizmo == null || status.UnitOwner == null || status.UnitOwner.IsDead) return;
                 if (status.entry.statusPresentation == StatusEffectPresentation.Hidden || status.entry.gizmoType == StatusEffectEntry.GizmoType.RollTrigger) return;
-                bool gone = ____newStacksAmount == 0 && !status.entry.allowZeroStacks;
+                bool block = Fighters.IsBlock(status.entry);
+                bool gone = ____newStacksAmount == 0 && (block || !status.entry.allowZeroStacks);
                 bool number = status.entry.statusPresentation == StatusEffectPresentation.Number;
                 // One that shows no number looks the same after a change as before it.
                 if (!gone && !number && ____prevStacksAmount != 0) return;
                 if (gone) Ended.Add(status);
-                Merger.Status(new StatusShown
+                Changed(new StatusShown
                 {
                     Who = Fighters.Of(status.UnitOwner),
                     Status = status.entry.nameLoc.Get(),
-                    Stacks = number && !gone ? ____newStacksAmount.ToString() : null,
+                    Change = number ? ____newStacksAmount - ____prevStacksAmount : (int?)null,
+                    Now = ____newStacksAmount,
                     Gone = gone,
+                    IsBlock = block,
                 });
             });
         }
@@ -133,7 +160,7 @@ namespace AccessMod
                 var status = __instance;
                 if (!animate || status.IsCopy || !Fighters.IsReal(status.Combat) || status.gizmo == null || !Ended.Add(status)) return;
                 if (status.UnitOwner == null || status.UnitOwner.IsDead || status.entry.statusPresentation == StatusEffectPresentation.Hidden) return;
-                Merger.Status(new StatusShown { Who = Fighters.Of(status.UnitOwner), Status = status.entry.nameLoc.Get(), Gone = true });
+                Changed(new StatusShown { Who = Fighters.Of(status.UnitOwner), Status = status.entry.nameLoc.Get(), Gone = true, IsBlock = Fighters.IsBlock(status.entry) });
             });
         }
 
@@ -153,7 +180,9 @@ namespace AccessMod
         {
             private static void Prefix(Enemy __instance) => Hook.Run("enemy acts", () =>
             {
-                if (Fighters.IsReal(__instance)) Tell(new FighterActs { Who = Fighters.Of(__instance) });
+                if (!Fighters.IsReal(__instance)) return;
+                _between = false;
+                Tell(new FighterActs { Who = Fighters.Of(__instance) });
             });
         }
 
@@ -189,6 +218,7 @@ namespace AccessMod
             {
                 if (!Fighters.IsReal(__instance) || newState == null) return;
                 Settle();
+                _between = true;
                 Plugin.Log.LogInfo("[fight] " + newState.GetType().Name);
                 if (newState == __instance.combatVictoryState) Tell(new FightEnded { Ending = Ending.Victory });
                 else if (newState == __instance.combatDefeatState) Tell(new FightEnded { Ending = Ending.Defeat });

@@ -68,9 +68,12 @@ namespace AccessMod
                 return false;
             }
             if (_held == dice) _held = null;
-            string die = Fighters.DieText(dice), name = Speech.Clean(Fighters.NameOf(spell));
-            if (left == null) Speech.Notice("die.placed", die, name);
-            else Speech.Notice("die.placed-left", die, name, left);
+            // Only what is new. A die that completes the spell is answered by the spell itself.
+            if (left != null)
+            {
+                bool there = Host.Node?.Id.Reference == spell;
+                Host.Reply(there ? left : Plugin.Strings.Get("die.left", Speech.Clean(Fighters.NameOf(spell)), left));
+            }
             return true;
         }
 

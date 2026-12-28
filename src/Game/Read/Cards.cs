@@ -16,14 +16,19 @@ using Wiz.VoidMap;
 
 namespace AccessMod
 {
-    /// <summary>One of the game's item cards, read from what is drawn on it.</summary>
+    /// <summary>One of the game's item cards, read from what is drawn on it, in the order it is said.</summary>
     internal sealed class Card
     {
+        private static readonly string[] Nothing = new string[0];
+
         public Component Gizmo;
-        public Func<IEnumerable<string>> Short;     // name first
-        public Func<string> Text;                   // what it does
-        public Func<IEnumerable<Passage>> Details;
-        public string Name => Short().FirstOrDefault(s => !string.IsNullOrEmpty(s));
+        public Func<string> Title;
+        public Func<IEnumerable<string>> Facts = () => Nothing;     // its number, level or price
+        public Func<string> Text = () => null;                      // what it does
+        public Func<IEnumerable<string>> Needs = () => Nothing;     // the dice it takes, then its charges
+        public Func<IEnumerable<Passage>> Details = () => new Passage[0];
+        public string Name => Title();
+        public IEnumerable<string> Short => new[] { Title() }.Concat(Facts()).Where(s => !string.IsNullOrEmpty(s));
     }
 
     internal static class Cards
@@ -40,6 +45,7 @@ namespace AccessMod
         private static readonly Member<PotionGizmo, TMP_Text> PotionUses = new Member<PotionGizmo, TMP_Text>("usesLabel");
         private static readonly Member<RitualGizmo, TMP_Text> RitualName = new Member<RitualGizmo, TMP_Text>("nameLabel");
         private static readonly Member<RuneGizmo, DiceSlotsBox> RuneSlots = new Member<RuneGizmo, DiceSlotsBox>("diceSlotsBox");
+        private static readonly Member<UsesBarGizmo, bool> Unrestorable = new Member<UsesBarGizmo, bool>("_previousUnrestorable");
         private static readonly Member<BonusGizmo, TMP_Text> BonusNumber = new Member<BonusGizmo, TMP_Text>("number");
         private static readonly Member<BonusGizmo, Image> BonusIcon = new Member<BonusGizmo, Image>("icon");
 
@@ -71,18 +77,15 @@ namespace AccessMod
                 case SpellGizmo spell: return Spell(spell);
                 case ArtifactGizmo artifact: return Tipped(artifact, artifact.tooltipSupplier, () => Texts.Of(ArtifactStacks.Of(artifact)));
                 case PotionGizmo potion:
-                    return Tipped(potion, potion.tooltipSupplier, () => Texts.Of(PotionUses.Of(potion)) is string uses ? Count(uses) : null);
+                    return Tipped(potion, potion.tooltipSupplier, () => Texts.Of(PotionUses.Of(potion)) is string uses ? uses == "1" ? S("item.use") : S("item.uses", uses) : null);
                 case RitualGizmo ritual: return Ritual(ritual);
                 case RuneGizmo rune: return Rune(rune);
                 case MutatorGizmo mutator:
                     return new Card
                     {
                         Gizmo = mutator,
-                        Short = () => new[]
-                        {
-                            Texts.Of(mutator.titleText),
-                            Texts.Of(mutator.valueText) is string value ? S("item.value", value) : null,
-                        },
+                        Title = () => Texts.Of(mutator.titleText),
+                        Facts = () => new[] { Texts.Of(mutator.valueText) is string value ? S("item.value", value) : null },
                         Text = () => Texts.Of(mutator.descriptionText),
                         Details = () => Texts.TooltipsUnder(mutator),
                     };
@@ -98,13 +101,9 @@ namespace AccessMod
         {
             var entry = owner is ItemData item ? (INamedEntry)item.ItemEntry : owner as INamedEntry;
             if (entry == null) return null;
-            var facts = new List<string> { Speech.Clean(entry.NameLoc.Get()) };
-            if (owner is SpellData spell)
-            {
-                facts.Add(Slots(spell.SlotSetup));
-                if (!spell.HasUnlimitedUses) facts.Add(Count(spell.DefaultUses.ToString()));
-            }
-            return new Passage(Composer.Join(", ", facts), EffectDescriptions.GetDescription(owner, DescArgs.AllowSkipNames));
+            var text = EffectDescriptions.GetDescription(owner, DescArgs.AllowSkipNames);
+            var after = owner is SpellData spell ? new[] { Slots(spell.SlotSetup), Uses(spell) } : new string[0];
+            return new Passage(entry.NameLoc.Get(), Composer.Join("\n", new[] { text }.Concat(after)));
         }
 
         /// <summary>Only a picture on the screen, so its name and text are those of its tooltip.</summary>
@@ -115,7 +114,8 @@ namespace AccessMod
             return new Card
             {
                 Gizmo = gizmo,
-                Short = () => new[] { All().FirstOrDefault()?.Title, extra() },
+                Title = () => All().FirstOrDefault()?.Title,
+                Facts = () => new[] { extra() },
                 Text = () => All().FirstOrDefault()?.Body,
                 Details = () => All().Skip(1),
             };
@@ -124,21 +124,38 @@ namespace AccessMod
         private static Card Spell(SpellGizmo spell) => new Card
         {
             Gizmo = spell,
-            Short = () => new[] { SpellTitle(spell), Slots(spell.slotsBox), Uses(spell) },
+            Title = () => SpellTitle(spell),
             Text = () => Texts.Of(spell.descriptionLabel),
+            Needs = () => new[] { Slots(spell.slotsBox), Uses(spell) },
             Details = () => SpellDetails(spell),
         };
 
+        public static string Numbered(int number, string name) => S("spell.numbered", number, Speech.Clean(name));
+
+        /// <summary>A spell that isn't drawn now, from what a card of it would be given.</summary>
+        public static Item Undrawn(SpellData spell, int number) => new Item(() => Numbered(number, spell.Entry.NameLoc.Get()))
+            .Text(() => EffectDescriptions.GetDescription(spell, DescArgs.AllowSkipNames))
+            .With(() => Slots(spell.SlotSetup)).With(() => Uses(spell)).Sentences();
+
         public static string SpellTitle(SpellGizmo spell) => Texts.Of(SpellName.Of(spell));
 
-        /// <summary>The bar isn't drawn for a spell without a limit.</summary>
+        /// <summary>"2 of 3 charges". The bar isn't drawn for a spell without a limit.</summary>
         public static string Uses(SpellGizmo spell)
         {
             var bar = spell.usesBarGizmo;
-            return bar == null || !bar.isActiveAndEnabled ? null : Texts.Of(bar.usesText) is string uses ? Count(uses) : null;
+            if (bar == null || !bar.isActiveAndEnabled) return null;
+            var uses = Texts.Of(bar.usesText)?.Split('/');
+            return uses == null ? null : uses.Length == 2 ? Charges(uses[0], uses[1], Unrestorable.Of(bar)) : uses[0];
         }
 
-        private static string Count(string uses) => uses == "1" ? S("item.use") : S("item.uses", uses);
+        public static string Uses(SpellData spell) => spell.HasUnlimitedUses || spell.DefaultUses < 1 ? null
+            : Charges(spell.DefaultUses.ToString(), spell.DefaultUses.ToString(), spell.IsUnrestorable);
+
+        private static string Charges(string left, string most, bool unrestorable)
+        {
+            var text = S(most == "1" ? "item.charge" : "item.charges", S("sign.of", left, most));
+            return unrestorable ? text + ", " + S("item.unrestorable") : text;
+        }
 
         private static IEnumerable<Passage> SpellDetails(SpellGizmo spell)
         {
@@ -175,86 +192,73 @@ namespace AccessMod
             return null;
         }
 
-        /// <summary>"needs 4 or more, any". The wording is the game's, from the slot's own tooltip.</summary>
+        // ---- the dice a spell takes ----
+
+        private static string Tell(IEnumerable<Slot> slots, bool equal, int total)
+        {
+            var words = AbstractDataTable<LocTable>.I.uiCommon;
+            return new SlotWording(Plugin.Strings, words.even.Get().ToLower(), words.odd.Get().ToLower()).Tell(slots, equal, total, Settings.CountdownMax);
+        }
+
+        private static Slot Empty(SlotEntry slot) => new Slot
+        {
+            IsCountdown = slot.isCountdown, Left = slot.fixedValue, Full = slot.fixedValue, Min = slot.minValue, Max = slot.maxValue,
+            Parity = slot.evenOddRestriction == EvenOddRestriction.EvenOnly ? Parity.Even : slot.evenOddRestriction == EvenOddRestriction.OddOnly ? Parity.Odd : Parity.Any,
+        };
+
+        /// <summary>The sockets drawn on a card.</summary>
         public static string Slots(DiceSlotsBox box)
         {
             if (box == null || !box.isActiveAndEnabled) return null;
-            var slots = box.slotGizmos.Where(g => Texts.Shown(g) && g.slotEntry != null).Select(Slot).ToList();
-            if (slots.Count == 0) return null;
-            var text = S("item.slots", string.Join(", ", slots));
-            return Texts.Shown(EqualsSign.Of(box)) ? text + ", " + S("item.slots-equal") : text;
+            return Tell(box.slotGizmos.Where(g => Texts.Shown(g) && g.slotEntry != null).Select(Drawn), Texts.Shown(EqualsSign.Of(box)), 0);
+        }
+
+        private static Slot Drawn(DiceSlotGizmo gizmo)
+        {
+            var slot = Empty(gizmo.slotEntry);
+            // The label is the number left to fill, drawn between stars.
+            if (slot.IsCountdown && int.TryParse(Speech.Clean((Texts.Of(SlotLabel.Of(gizmo)) ?? "").Replace("*", "")), out int left)) slot.Left = left;
+            return slot;
         }
 
         /// <summary>For slots that are described and not drawn.</summary>
-        public static string Slots(DiceSlotSetup setup)
-        {
-            if (setup == null || setup.Count == 0) return null;
-            var text = S("item.slots", string.Join(", ", setup.slots.Select(s => s.isCountdown ? S("item.slot-total", s.fixedValue) : Short(s))));
-            return setup.allSlotsMustBeEqual ? text + ", " + S("item.slots-equal") : text;
-        }
+        public static string Slots(DiceSlotSetup setup) => setup == null ? null : Tell(setup.slots.Select(Empty), setup.allSlotsMustBeEqual, setup.mustEqualValue);
 
-        /// <summary>The sockets of a spell in a fight: what each still takes, or the die in it. Null when there is nothing left to fill, as
-        /// while it is cast.</summary>
-        public static string Sockets(Spell spell)
-        {
-            var needs = new List<string>();
-            var facts = new List<string>();
-            foreach (var slot in spell.GetDiceSlots().Where(s => s.slotGizmo != null && Texts.Shown(s.slotGizmo)))
-            {
-                if (slot.InsertedDice is Dice die && !die.isDestroyed && !slot.slotEntry.isCountdown) facts.Add(S("item.holds", Fighters.DieText(die)));
-                else if (!slot.slotEntry.isCountdown) needs.Add(Short(slot.slotEntry));
-                else if (slot.countdownLeft > 0 && slot.countdownLeft == slot.countdownMaxOnReset) needs.Add(S("item.slot-total", slot.countdownLeft));
-                else if (slot.countdownLeft > 0) facts.Add(S("item.slot-left", slot.countdownLeft, slot.countdownMaxOnReset));
-            }
-            if (needs.Count > 0) facts.Add(S("item.slots", string.Join(", ", needs)));
-            if (needs.Count > 0 && Texts.Shown(EqualsSign.Of(spell.Gizmo.slotsBox))) facts.Add(S("item.slots-equal"));
-            return facts.Count == 0 ? null : string.Join(", ", facts);
-        }
+        /// <summary>What a spell in a fight has and still needs. Null when there is nothing left to fill, as while it is cast.</summary>
+        public static string Sockets(Spell spell) => Sockets(spell, null, null);
 
-        /// <summary>What a spell still wants once this die is in it. Null when the die completes it. The game counts the die in only after
+        /// <summary>What a spell still needs once this die is in it. Null when the die completes it. The game counts the die in only after
         /// its flight, so this is the game's own forecast of the drop.</summary>
-        public static string LeftAfter(Spell spell, Dice dice, SlotDropResult drop)
-        {
-            var facts = new List<string>();
-            if (drop.droppedSlot.slotEntry.isCountdown && !drop.isChargedOnDrop)
-                facts.Add(S("item.slot-left", drop.droppedSlot.countdownLeft - dice.BoostedResult, drop.droppedSlot.countdownMaxOnReset));
-            var rest = spell.GetDiceSlots().Where(s => s != drop.droppedSlot && !s.IsCharged())
-                .Select(s => s.slotEntry.isCountdown ? S("item.slot-total", s.countdownLeft) : Short(s.slotEntry)).ToList();
-            if (rest.Count > 0) facts.Add(S("die.still-needs", string.Join(", ", rest)));
-            return facts.Count == 0 ? null : string.Join(", ", facts);
-        }
+        public static string LeftAfter(Spell spell, Dice dice, SlotDropResult drop) => drop.isChargedOnDrop ? null : Sockets(spell, dice, drop.droppedSlot);
 
-        public static string Slot(DiceSlotGizmo slot)
+        private static string Sockets(Spell spell, Dice coming, DiceSlot into)
         {
-            if (slot.slotEntry.isCountdown)
+            var drawn = spell.GetDiceSlots().Where(s => s.slotGizmo != null && Texts.Shown(s.slotGizmo)).ToList();
+            var slots = drawn.Select(s =>
             {
-                // The label is the number left to fill, drawn between stars.
-                var left = (Texts.Of(SlotLabel.Of(slot)) ?? "").Replace("*", "");
-                return S("item.slot-total", Speech.Clean(left));
-            }
-            return Short(slot.slotEntry);
-        }
-
-        /// <summary>The slot's label is a number, a range, a word or a picture of a die, so it is worded from the same values.</summary>
-        private static string Short(SlotEntry slot)
-        {
-            var words = AbstractDataTable<LocTable>.I.uiCommon;
-            if (slot.evenOddRestriction == EvenOddRestriction.EvenOnly) return words.even.Get().ToLower();
-            if (slot.evenOddRestriction == EvenOddRestriction.OddOnly) return words.odd.Get().ToLower();
-            if (slot.minValue == -1 && slot.maxValue == -1) return S("slot.any");
-            if (slot.minValue == slot.maxValue) return slot.minValue.ToString();
-            if (slot.maxValue == -1) return S("slot.min", slot.minValue);
-            if (slot.minValue == -1) return S("slot.max", slot.maxValue);
-            return S("slot.range", slot.minValue, slot.maxValue);
+                var slot = Empty(s.slotEntry);
+                var die = s == into ? coming : s.InsertedDice;
+                if (slot.IsCountdown)
+                {
+                    slot.Left = s.countdownLeft - (s == into ? coming.BoostedResult : 0);
+                    slot.Full = s.countdownMaxOnReset;
+                }
+                else if (die != null && !die.isDestroyed)
+                {
+                    slot.Holds = Fighters.DieText(die);
+                    slot.Value = die.lastResult;
+                }
+                return slot;
+            });
+            // A broken spell takes one die to mend it, whatever it needs otherwise.
+            var setup = drawn.Exists(s => s.isBroken) ? null : spell.SlotSetup;
+            return Tell(slots, setup != null && setup.allSlotsMustBeEqual, setup == null ? 0 : setup.mustEqualValue);
         }
 
         private static Card Ritual(RitualGizmo ritual) => new Card
         {
             Gizmo = ritual,
-            Short = () => new[]
-            {
-                Texts.Of(RitualName.Of(ritual)) ?? Texts.Tooltips(ritual.tooltipSupplier).FirstOrDefault()?.Title,
-            },
+            Title = () => Texts.Of(RitualName.Of(ritual)) ?? Texts.Tooltips(ritual.tooltipSupplier).FirstOrDefault()?.Title,
             Text = () => Texts.Of(ritual.descriptionLabel),
             Details = () => Texts.TooltipsUnder(ritual),
         };
@@ -262,28 +266,27 @@ namespace AccessMod
         private static Card Upgrade(UpgradeBox box) => new Card
         {
             Gizmo = box,
-            Short = () =>
+            Title = () => S("item.upgrade", Speech.Clean(Texts.Of(BoxHeader.Of(box)))).Trim(),
+            Facts = () =>
             {
-                bool taken = Texts.Shown(BoxTaken.Of(box));
                 int shards = BoxShards.Of(box)?.Count(s => Texts.Shown(s)) ?? 0;
                 return new[]
                 {
-                    S("item.upgrade", Speech.Clean(Texts.Of(BoxHeader.Of(box)))).Trim(),
-                    Texts.Of(box.upgradeText),
-                    Slots(BoxSlots.Of(box)),
-                    taken ? S("item.upgraded") : Texts.Shown(BoxOff.Of(box)) ? S("control.unavailable")
+                    Texts.Shown(BoxTaken.Of(box)) ? S("item.upgraded") : Texts.Shown(BoxOff.Of(box)) ? S("control.unavailable")
                         : shards == 1 ? S("item.shard") : shards > 1 ? S("item.shards", shards) : null,
                 };
             },
-            Text = () => null,
+            Text = () => Texts.Of(box.upgradeText),
+            Needs = () => new[] { Slots(BoxSlots.Of(box)) },
             Details = () => Texts.TooltipsUnder(box),
         };
 
         private static Card Rune(RuneGizmo rune) => new Card
         {
             Gizmo = rune,
-            Short = () => new[] { Texts.Of(rune.nameLabel), Slots(RuneSlots.Of(rune)) },
+            Title = () => Texts.Of(rune.nameLabel),
             Text = () => Texts.Of(rune.descriptionLabel),
+            Needs = () => new[] { Slots(RuneSlots.Of(rune)) },
             Details = () => Texts.TooltipsUnder(rune),
         };
     }

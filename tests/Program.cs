@@ -21,14 +21,14 @@ static class Program
     }
 
     static Strings NewStrings() => new Strings(Log.Add);
-    static string IconName(string sprite) => sprite == "fire" ? "Fire" : sprite == "block" ? "Block" : sprite == "spell" ? "Spells" : null;
+    static string IconName(string sprite) => sprite == "fire" ? "Fire" : sprite == "block" ? "Block" : sprite == "spell" ? "Spells" : sprite == "loss" ? "Health Loss" : sprite == "weak" ? "Weak" : sprite == "energy" ? "Energy" : null;
     static Markup NewMarkup() => new Markup(IconName, NewStrings(), Log.Add);
     static string Say(SpeechEvent e) => string.Join(" | ", new Composer(NewMarkup(), NewStrings()).Compose(e)
         .Select(m => m.Category + (m.Interrupts ? "!" : "") + ": " + m.Text));
 
     static int Main(string[] args)
     {
-        MarkupTests(); FocusTests(); CombatTests(); MergerTests(); OutboxTests(); RouteTests(); KeyTests(); BindingTests(); StringTests(); RingTests(); GraphTests();
+        MarkupTests(); SignTests(); SlotTests(); RitualTests(); FocusTests(); CombatTests(); MergerTests(); OutboxTests(); RouteTests(); KeyTests(); BindingTests(); StringTests(); RingTests(); GraphTests();
         KeyTests(args.Length > 0 ? args[0] : FindRepo());
         Console.WriteLine(_ran - _failed + " of " + _ran + " passed");
         return _failed == 0 ? 0 : 1;
@@ -60,23 +60,96 @@ static class Program
         Is("plural picture alone", "2 Spells.", m.Clean("2 <sprite name=\"spell\">."));
         Is("mark with no meaning", "Upload data", m.Clean("Upload data <sprite name=\"optionTooltip\">"));
         Is("die face", "If die 5: win", m.Clean("If <sprite name=\"dice5\">: win"));
-        Is("die of any number", "half die X (rounded up)", m.Clean("half <sprite name=\"diceX\"> (rounded up)"));
+        Is("die of any number", "half X (rounded up)", m.Clean("half <sprite name=\"diceX\"> (rounded up)"));
         Is("icon before punctuation", "Deal 3 Fire.", m.Clean("Deal 3 <sprite name=fire>."));
-        Is("met", "If even, active. Draw", m.Clean("<style=\"Glow\">If even.</style> Draw"));
-        Is("unmet", "If even, not active", m.Clean("<style=Disable>If even</style>"));
+        Is("met", "active: If even. Draw", m.Clean("<style=\"Glow\">If even.</style> Draw"));
+        Is("unmet", "If even", m.Clean("<style=Disable>If even</style>"));
         Is("other style", "If even", m.Clean("<style=Title>If even</style>"));
         Is("fraction", "3 of 5", m.Clean("3/5"));
         Is("times", "3 times 2", m.Clean("3\u00d72"));
         Is("plus", "plus 1 damage", m.Clean("+1 damage"));
         Is("plus coloured", "plus 1 damage", m.Clean("<color=#363636>+1</color> damage"));
         Is("minus", "minus 2 health", m.Clean("-2 health"));
-        Is("range", "2-7", m.Clean("2-7"));
+        Is("range", "2 through 7", m.Clean("2-7"));
         Is("ellipsis", "Wait...", m.Clean("Wait..."));
         Is("stutter", "One. Two", m.Clean("One.. Two"));
         Log.Clear();
         Is("unknown icon speaks", "gain odd thing", m.Clean("gain <sprite name=odd_thing>"));
         m.Clean("<sprite name=odd_thing>");
         Is("unknown icon logged once", 1, Log.Count);
+    }
+
+    static string Icon(string name) => "<sprite name=\"" + name + "\">";
+
+    static void SignTests()
+    {
+        var m = NewMarkup();
+        string d1 = Icon("dice1"), d3 = Icon("dice3"), d5 = Icon("dice5"), x = Icon("dicex");
+        Is("dice in a range", "Roll 2 dice, 1 through 3", m.Clean("Roll 2 " + d1 + "-" + d3));
+        Is("one die in a range", "Roll 1 die, 1 through 3", m.Clean("Roll 1 " + d1 + "-" + d3));
+        Is("dice in a range, no count", "Roll die, 1 through 3", m.Clean("Roll " + d1 + "-" + d3));
+        Is("the condition met", "If 1 through 5, active: Gain 4 Block. If 6: Gain 1 Fire.", m.Clean("<style=\"Glow\"><style=Req>If " + d1 + "-" + d5 + "</style>: Gain 4 " + Icon("block")
+            + ".</style>\n<style=\"Disable\"><style=Req>If " + Icon("dice6") + "</style>: Gain 1 " + Icon("fire") + ".</style>"));
+        Is("value of the die", "Deal X Damage", m.Clean("Deal " + x + " Damage"));
+        Is("minus the die", "minus X Countdown", m.Clean("-" + x + " Countdown"));
+        Is("minus next to a picture", "minus 2 Block", m.Clean("-2" + Icon("block")));
+        Is("percent", "50 percent more", m.Clean("50% more"));
+        Is("x before", "times 3", m.Clean("x3").Trim());
+        Is("x after", "2 times Damage", m.Clean("2x Damage"));
+        Is("a word with x", "Fix 2 axes", m.Clean("Fix 2 axes"));
+        Is("equals", "1 equals 2", m.Clean("1=2"));
+        Is("arrow", "3 becomes 4", m.Clean("3 \u2192 4"));
+        Is("per turn", "plus 1 per turn", m.Clean("+1/turn"));
+        Is("open end", "750 or more Gold", m.Clean("750+ Gold"));
+        Is("count", "Ignited 3", m.Clean("Ignited (x3)"));
+        Is("running total", "Apply Weak. Currently 3 Weak.", m.Clean("Apply " + Icon("weak") + "\n(3 " + Icon("weak") + ")"));
+        Is("words in brackets stay", "Heal (rounded up)", m.Clean("Heal (rounded up)"));
+        Is("singular beside plural", "1 Spell", m.Clean("1 " + Icon("spell") + " Spell"));
+        Is("lost and loss", "Health Lost: 4", m.Clean(Icon("loss") + " Health Lost: 4"));
+        Is("lines", "Gain 2|Lose 1", string.Join("|", m.Lines("Gain 2\n\nLose 1\n")));
+        Is("the ritual's amount now", "minus 4 Countdown", m.Clean("<style=Disable>-2</style>/<style=Glow>-4</style>/<style=Disable>-6</style> Countdown"));
+        Is("a dash is no minus", "well-known 2nd-hand", m.Clean("well-known 2nd-hand"));
+    }
+
+    static void SlotTests()
+    {
+        string Tell(IEnumerable<Slot> slots, bool equal = false, int total = 0, bool max = false) => new SlotWording(NewStrings(), "even", "odd").Tell(slots, equal, total, max);
+        Slot Any() => new Slot(); Slot In(int lo, int hi) => new Slot { Min = lo, Max = hi };
+        Slot Held(int v) => new Slot { Holds = v.ToString(), Value = v };
+        Slot Down(int left, int full) => new Slot { IsCountdown = true, Left = left, Full = full };
+        Is("untouched countdown", "8 left, max", Tell(new[] { Down(8, 8) }));
+        Is("countdown", "3 left", Tell(new[] { Down(3, 8) }));
+        Is("countdown with its max", "3 left, 8 max", Tell(new[] { Down(3, 8) }, max: true));
+        Is("untouched, max on", "8 left, max", Tell(new[] { Down(8, 8) }, max: true));
+        Is("over its max", "10 left", Tell(new[] { Down(10, 8) }));
+        Is("filled", null, Tell(new[] { Down(0, 8) }));
+        Is("exact", "needs 2 exact", Tell(new[] { In(2, 2) }));
+        Is("range", "needs 3 through 6", Tell(new[] { In(3, 6) }));
+        Is("or more", "needs 3 or more", Tell(new[] { In(3, -1) }));
+        Is("or less", "needs 3 or less", Tell(new[] { In(-1, 3) }));
+        Is("even", "needs even", Tell(new[] { new Slot { Parity = Parity.Even } }));
+        Is("odd", "needs odd", Tell(new[] { new Slot { Parity = Parity.Odd } }));
+        Is("any die", "needs any die", Tell(new[] { Any() }));
+        Is("any pair", "needs pair, any", Tell(new[] { Any(), Any() }, true));
+        Is("a pair in a range", "needs pair, 3 through 6", Tell(new[] { In(3, 6), In(3, 6) }, true));
+        Is("half a pair", "has 4, needs 4 exact", Tell(new[] { Held(4), Any() }, true));
+        Is("unlike", "needs 2 dice, one even, one 4 or more", Tell(new[] { new Slot { Parity = Parity.Even }, In(4, -1) }));
+        Is("total", "needs 2 dice totaling 7", Tell(new[] { Any(), Any() }, false, 7));
+        Is("half a total", "has 3, needs total of 7", Tell(new[] { Held(3), Any() }, false, 7));
+        Is("alike", "needs 2 dice, each 3 or more", Tell(new[] { In(3, -1), In(3, -1) }));
+        Is("two of anything", "needs 2 dice, any", Tell(new[] { Any(), Any() }));
+        Is("full", "has 3", Tell(new[] { Held(3) }));
+    }
+
+    static void RitualTests()
+    {
+        string raw = "<style=Disable>-2</style>/<style=Glow>-4</style>/<style=Disable>-6</style> Countdown\n<style=\"Disable\"><style=Req>3" + Icon("energy") + "</style>: Gain 1 " + Icon("fire") + "</style>";
+        Is("what it would do now", "minus 4 Countdown", NewMarkup().Clean(RitualText.Now(raw)));
+        Is("lit line loses its condition", "Gain 1 Fire", NewMarkup().Clean(RitualText.Now("<style=\"Glow\"><style=Req>3" + Icon("energy") + "</style>: Gain 1 " + Icon("fire") + "</style>")));
+        string At(int n) => NewMarkup().Clean(RitualText.At(raw, n, 3, (asks, has) => has >= asks));
+        Is("with one", "minus 2 Countdown", At(1));
+        Is("with three", "minus 6 Countdown. Gain 1 Fire", At(3));
+        Is("written out plainly", "minus 4 Countdown", NewMarkup().Clean(RitualText.At("-2/-4/-6 Countdown", 2, 3, (asks, has) => has >= asks)));
     }
 
     static FocusLanded Focus(params string[] parts) => new FocusLanded { Parts = parts.ToList() };
@@ -92,6 +165,9 @@ static class Program
         Is("heading, place and longer text", "Focus!: Dice. die 4, 1 of 3 | Detail: Long text", Say(landing));
         landing.Waits = true;
         Is("the game's own move cuts nothing", "Focus: Dice. die 4, 1 of 3 | Detail: Long text", Say(landing));
+        var card = Focus("1. Flame Hunger", "", "Valid", "Roll 2 dice, 1 through 3", "2 left", "3 of 3 charges");
+        card.Sentences = true;
+        Is("a card", "Focus!: 1. Flame Hunger. Valid. Roll 2 dice, 1 through 3. 2 left. 3 of 3 charges", Say(card));
         Is("changed part", "Focus!: held", Say(new PartChanged { Text = "held", AnswersKeyPress = true }));
         Is("no details", "Review!: nothing more", Say(new Details()));
         var details = new Details();
@@ -118,21 +194,26 @@ static class Program
         Is("intent", "Intent: Rat 2: 5 Fire, Block", Say(new IntentShown { Who = Rat, Effects = { "5<sprite name=fire>", "Block" } }));
         Is("changed intent", "Intent: Boss now: 9", Say(new IntentShown { Who = Boss, Effects = { "9" }, Changed = true }));
         Is("no intent", "", Say(new IntentShown { Who = Boss }));
-        Is("hit", "Result: Boss takes 4, 6 left", Say(new HealthShown { Who = Boss, Before = 10, After = 6 }));
-        Is("hit on you", "Result: You take 4, 6 left", Say(new HealthShown { Who = You, Before = 10, After = 6 }));
-        Is("heal", "Result: You heal 3, 9 now", Say(new HealthShown { Who = You, Before = 6, After = 9 }));
+        Is("hit", "Result: Boss takes 4", Say(new HealthShown { Who = Boss, Before = 10, After = 6 }));
+        Is("hit on you", "Result: You take 4", Say(new HealthShown { Who = You, Before = 10, After = 6 }));
+        Is("heal", "Result: You heal 3", Say(new HealthShown { Who = You, Before = 6, After = 9 }));
         Is("no change", "", Say(new HealthShown { Who = You, Before = 6, After = 6 }));
         Is("pop", "Result: Rat 2: Blocked", Say(new PopShown { Who = Rat, Text = "Blocked" }));
         Is("pop over nobody", "Result: Blocked", Say(new PopShown { Text = "Blocked" }));
         Is("pop over something nameless", "Result: Blocked", Say(new PopShown { Who = new Fighter { Id = 1 }, Text = "Blocked" }));
-        Is("status", "Status: Rat 2: Burn 3", Say(new StatusShown { Who = Rat, Status = "Burn", Stacks = "3" }));
-        Is("status gone", "Status: You: Burn gone", Say(new StatusShown { Who = You, Status = "Burn", Gone = true }));
+        Is("status", "Status: Rat 2, plus 3 Burn", Say(new StatusShown { Who = Rat, Status = "Burn", Change = 3, Now = 5 }));
+        Is("status gone", "Status: You, Burn gone", Say(new StatusShown { Who = You, Status = "Burn", Gone = true }));
+        Is("status down", "Status: Boss, minus 1 Burn", Say(new StatusShown { Who = Boss, Status = "Burn", Change = -1, Now = 1 }));
+        Is("status without a number", "Status: Boss, Stun", Say(new StatusShown { Who = Boss, Status = "Stun" }));
+        Is("block", "Result: You block 5", Say(new BlockShown { Who = You, Blocked = 5 }));
+        Is("block with what is left", "Result: You block 5, 5 left", Say(new BlockShown { Who = You, Blocked = 5, Left = 5 }));
+        Is("block broken", "Result: Rat 2 blocks 5. Block broken", Say(new BlockShown { Who = Rat, Blocked = 5, Left = 0, Broken = true }));
         Is("death", "Result: Rat 2 dies", Say(new FighterDied { Who = Rat }));
         Is("your death", "Result: You die", Say(new FighterDied { Who = You }));
         Is("arrival", "Result: Boss appears, 30 of 30 health", Say(new FighterArrived { Who = Boss, Health = 30, MaxHealth = 30 }));
         Is("acts", "Result: Boss acts", Say(new FighterActs { Who = Boss }));
         Is("victory", "Turn: Victory", Say(new FightEnded { Ending = Ending.Victory }));
-        Is("new dice", "Result: New dice 3, 6 Gold", Say(new DiceShown { Dice = dice }));
+        Is("new dice", "Result: Rolled 3, 6 Gold.", Say(new DiceShown { Dice = dice }));
         Is("fight", "Turn: Fight: Rat 2 8 health, Boss 30 health", Say(new FightStarted { Fighters =
         {
             new FighterState { Who = Rat, Health = 8, MaxHealth = 8 }, new FighterState { Who = Boss, Health = 30, MaxHealth = 30 },
@@ -142,18 +223,24 @@ static class Program
         reply.Lines.Add(new DiceLeft());
         Is("reply", "Review!: You, 20 of 40 health, Burn 2. no dice left", Say(reply));
         Is("empty reply", "Review!: no enemy shows what it will do", Say(new Reply { EmptyKey = "intent.none" }));
-        var preview = new PreviewShown { Note = "Twice" };
-        preview.Outcomes.Add(new PreviewShown.Outcome { Who = Rat, Health = 0, DeathWord = "KILL" });
-        preview.Outcomes.Add(new PreviewShown.Outcome { Who = Boss, Health = 25, Statuses = { new KeyValuePair<string, string>("Block", "0") } });
-        preview.Uses.Add(new KeyValuePair<string, int>("Fireball", 2));
-        Is("preview", "Preview: Preview: Rat 2: KILL. Boss: 25 health, Block 0. Fireball: 2 uses left. Twice", Say(preview));
-        var gain = new PreviewShown();
-        gain.Outcomes.Add(new PreviewShown.Outcome { Who = You, Texts = { "5 Block" }, Statuses = { new KeyValuePair<string, string>("Block", "5") } });
-        gain.Uses.Add(new KeyValuePair<string, int>("Dome", 1));
-        Is("preview says a gain once", "Preview: Preview: You: 5 Block. Dome: 1 use left", Say(gain));
-        var more = new PreviewShown();
-        more.Outcomes.Add(new PreviewShown.Outcome { Who = You, Texts = { "5 Block", "Stun" }, Statuses = { new KeyValuePair<string, string>("Block", "19") } });
-        Is("preview keeps a sum", "Preview: Preview: You: Block 19, 5 Block, Stun", Say(more));
+        string Preview(Action<PreviewShown> fill) { var p = new PreviewShown(); fill(p); return Say(p); }
+        PreviewEffect Effect(string text, EffectKind kind) => new PreviewEffect { Text = text, Kind = kind };
+        StatusShown Gets(string name, int change, int now) => new StatusShown { Status = name, Change = change, Now = now, Gone = now == 0 };
+        Is("preview of a gain", "Preview: Preview: You, plus 3 Block to 13", Preview(p => p.Outcomes.Add(new PreviewShown.Outcome { Who = You, Statuses = { Gets("Block", 3, 13) },
+            Effects = { Effect("3<sprite name=block>", EffectKind.Status) } })));
+        Is("preview of a first gain", "Preview: Preview: You, plus 3 Block", Preview(p => p.Outcomes.Add(new PreviewShown.Outcome { Who = You, Statuses = { Gets("Block", 3, 3) } })));
+        Is("preview of a hit", "Preview: Preview: Rat 2 takes 3, 4 after, plus 4 Weak", Preview(p => p.Outcomes.Add(new PreviewShown.Outcome { Who = Rat, Before = 7, Health = 4,
+            Effects = { Effect("<color=#FF0000>3</color><sprite name=fire>", EffectKind.Damage), Effect("4<sprite name=weak>", EffectKind.Status) } })));
+        Is("preview of a hit on Block", "Preview: Preview: Rat 2 takes 1, 6 after, Block gone, 3 Fire", Preview(p => p.Outcomes.Add(new PreviewShown.Outcome { Who = Rat, Before = 7, Health = 6,
+            Statuses = { Gets("Block", -2, 0) }, Effects = { Effect("3<sprite name=fire>", EffectKind.Damage) } })));
+        Is("preview of a kill", "Preview: Preview: Rat 2, KILL. Twice", Preview(p =>
+        {
+            p.Note = "Twice";
+            p.Outcomes.Add(new PreviewShown.Outcome { Who = Rat, Before = 3, Health = 0, DeathWord = "KILL", Effects = { Effect("5<sprite name=fire>", EffectKind.Damage) } });
+        }));
+        Is("preview of healing", "Preview: Preview: You heal 3, 13 after", Preview(p => p.Outcomes.Add(new PreviewShown.Outcome { Who = You, Before = 10, Health = 13, Effects = { Effect("3 Health", EffectKind.Heal) } })));
+        Is("preview without a number", "Preview: Preview: Boss, Stun", Preview(p => p.Outcomes.Add(new PreviewShown.Outcome { Who = Boss, Effects = { Effect("Stun", EffectKind.Status) } })));
+        Is("preview of charges", "Preview: Preview: Kindle, plus 1 charge to 3", Preview(p => p.Charges.Add(new StatusShown { Status = "Kindle", Change = 1, Now = 3 })));
         Is("empty preview", "", Say(new PreviewShown()));
     }
 
@@ -168,7 +255,7 @@ static class Program
             return string.Join(" / ", said);
         }
         var hit = new HealthShown { Who = Boss, Before = 10, After = 6 };
-        Is("number and bar are one line", "Result: Boss takes 4, 6 left",
+        Is("number and bar are one line", "Result: Boss takes 4",
             Run(m => { m.Pop(new PopShown { Who = Boss, Text = "4" }); m.Health(hit); }));
         Is("a number with no bar is kept", "Result: Boss: 4", Run(m => m.Pop(new PopShown { Who = Boss, Text = "4" })));
         Is("a bar that stands still keeps the number", "Result: Boss: 4", Run(m =>
@@ -176,23 +263,35 @@ static class Program
             m.Pop(new PopShown { Who = Boss, Text = "4" });
             m.Health(new HealthShown { Who = Boss, Before = 6, After = 6 });
         }));
-        Is("someone else's bar", "Result: Rat 2: 4 / Result: Boss takes 4, 6 left",
+        Is("someone else's bar", "Result: Rat 2: 4 / Result: Boss takes 4",
             Run(m => { m.Pop(new PopShown { Who = Rat, Text = "4" }); m.Health(hit); }));
-        Is("two hits", "Result: Boss takes 4, 6 left / Result: Boss takes 1, 5 left", Run(m =>
+        Is("two hits", "Result: Boss takes 4 / Result: Boss takes 1", Run(m =>
         {
             m.Pop(new PopShown { Who = Boss, Text = "4" }); m.Health(hit);
             m.Pop(new PopShown { Who = Boss, Text = "1" }); m.Health(new HealthShown { Who = Boss, Before = 6, After = 5 });
         }));
-        Is("status and its pop", "Status: Boss: Burn 2", Run(m =>
+        Is("status and its pop", "Status: Boss, plus 2 Burn", Run(m =>
         {
-            m.Status(new StatusShown { Who = Boss, Status = "Burn", Stacks = "2" });
+            m.Status(new StatusShown { Who = Boss, Status = "Burn", Change = 2, Now = 2 });
             m.Pop(new PopShown { Who = Boss, Text = "Burn" });
         }));
-        Is("status and its pop drawn as a picture", "Status: Boss: Burn 2", Run(m =>
+        Is("status and its pop drawn as a picture", "Status: Boss, plus 2 Burn", Run(m =>
         {
-            m.Status(new StatusShown { Who = Boss, Status = "Burn", Stacks = "2" });
+            m.Status(new StatusShown { Who = Boss, Status = "Burn", Change = 2, Now = 2 });
             m.Pop(new PopShown { Who = Boss, Text = "<color=#FF0000FF>Burn</color>" });
         }));
+        var spent = new StatusShown { Who = You, Status = "Block", Change = -5, Now = 5, IsBlock = true };
+        var hurt = new HealthShown { Who = You, Before = 10, After = 8 };
+        Is("a hit half blocked", "Result: You block 5. Block broken / Result: You take 2", Run(m =>
+        {
+            m.Block(new BlockShown { Who = You, Blocked = 5 });
+            Is("belongs to the hit", true, m.Took(new StatusShown { Who = You, Status = "Block", Change = -5, Gone = true, IsBlock = true }, false));
+            m.Pop(new PopShown { Who = You, Text = "2" }); m.Health(hurt);
+        }));
+        Is("block left over", "Result: You block 5", Run(m => { m.Block(new BlockShown { Who = You, Blocked = 5 }); m.Took(spent, false); }));
+        Is("block left over, told", "Result: You block 5, 5 left", Run(m => { m.Block(new BlockShown { Who = You, Blocked = 5 }); m.Took(spent, true); }));
+        Is("block never settled", "Result: You block 5", Run(m => m.Block(new BlockShown { Who = You, Blocked = 5 })));
+        Is("block lost without a hit", false, new HitMerger(NewMarkup().Clean, e => { }).Took(spent, false));
         Is("a word over nobody", "Result: Boom", Run(m => m.Pop(new PopShown { Text = "Boom" })));
     }
 
@@ -405,5 +504,56 @@ static class Program
         graph.Move(GraphDir.Left);
         Is("along the row", "l", At());
         Is("the end of the row", false, graph.Move(GraphDir.Left).Moved);
+
+        // As a fight builds itself: a row to a stop, one under another.
+        var rows = new Dictionary<string, List<string>>
+        {
+            ["units"] = new List<string> { "you", "rat" }, ["dice"] = new List<string> { "a", "b", "c" },
+            ["spells"] = new List<string> { "k", "l" }, ["potions"] = new List<string>(), ["turn"] = new List<string> { "end" },
+        };
+        GraphRender Fight()
+        {
+            var b = new GraphBuilder().JoinStops("units", "dice", "spells", "potions", "turn");
+            foreach (var row in rows.Where(r => r.Value.Count > 0))
+            {
+                b.BeginStop(row.Key).StartRow();
+                foreach (var one in row.Value)
+                {
+                    var node = Node(one);
+                    node.SpeaksOwnPosition = row.Key != "dice" || one == "pouch";
+                    b.AddItem(Id(one), node);
+                }
+                b.EndRow();
+            }
+            return b.SetStart(Id("a")).Build();
+        }
+        graph = new KeyGraph(Fight, new GraphState());
+        graph.Rerender();
+        Is("a fight starts on the dice", "a", At());
+        graph.Move(GraphDir.Right); graph.Move(GraphDir.Down);
+        Is("down to the spells", "k", At());
+        graph.Move(GraphDir.Right); graph.Move(GraphDir.Down);
+        Is("an empty row is passed over", "end", At());
+        Is("no way below the last row", false, graph.Move(GraphDir.Down).Moved);
+        graph.Move(GraphDir.Up);
+        Is("a row keeps its place", "l", At());
+        graph.Move(GraphDir.Up);
+        Is("so does the next", "b", At());
+        Is("a die has its place", "2 of 3", graph.CurrentNode.PositionIndex + " of " + graph.CurrentNode.PositionCount);
+        graph.MoveToEdge(GraphDir.Right);
+        Is("the last of the row", "c", At());
+        graph.MoveToEdge(GraphDir.Down);
+        Is("an edge is never in another row", "c", At());
+        rows["dice"].Add("pouch"); rows["dice"].Remove("c");
+        graph.Rerender();
+        Is("a used die gives way to the one before it", "b", At());
+        Is("the pouch isn't counted among the dice", "2 of 2", graph.CurrentNode.PositionIndex + " of " + graph.CurrentNode.PositionCount);
+        graph.Move(GraphDir.Left); rows["dice"].Remove("a"); graph.Rerender();
+        Is("or to the one after it", "b", At());
+        rows["dice"].Clear(); graph.Rerender();
+        Is("with no dice left, on to the spells", "l", At());
+        graph.Move(GraphDir.Up);
+        Is("up past the empty dice", "you", At());
+        Is("no place is said for a unit", 0, graph.CurrentNode.PositionCount);
     }
 }

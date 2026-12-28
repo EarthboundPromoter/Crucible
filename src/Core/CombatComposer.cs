@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -26,12 +27,13 @@ namespace AccessMod.Core
                     return true;
                 }
                 case HealthShown health:
+                    if (health.After != health.Before) Add(messages, Category.Result, Health(health.Who, health.After - health.Before), false);
+                    return true;
+                case BlockShown block:
                 {
-                    int change = health.After - health.Before;
-                    if (change == 0) return true;
-                    var key = (change < 0 ? "health.takes" : "health.heals") + (health.Who.IsYou ? "-you" : "");
-                    Add(messages, Category.Result,
-                        _strings.Get(key, Name(health.Who), change < 0 ? -change : change, health.After), false);
+                    var text = _strings.Get(block.Who.IsYou ? "block.blocks-you" : "block.blocks", Name(block.Who), block.Blocked);
+                    if (block.Left > 0) text = _strings.Get("block.left", text, block.Left);
+                    Add(messages, Category.Result, Join(". ", new[] { text, block.Broken ? _strings.Get("block.broken") : "" }), false);
                     return true;
                 }
                 case PopShown pop:
@@ -42,8 +44,10 @@ namespace AccessMod.Core
                     return true;
                 }
                 case StatusShown status:
-                    Add(messages, Category.Status, _strings.Get(status.Gone ? "status.gone" : "status.now",
-                        Name(status.Who), Join(" ", new[] { _markup.Clean(status.Status), _markup.Clean(status.Stacks) })), false);
+                    Add(messages, Category.Status, _strings.Get("status.now", Name(status.Who), Change(status)), false);
+                    return true;
+                case LineShown line:
+                    Add(messages, Category.Result, _markup.Clean(line.Text), false);
                     return true;
                 case FighterDied died:
                     Add(messages, Category.Result, _strings.Get(died.Who.IsYou ? "died.you" : "died.one", Name(died.Who)), false);
@@ -99,26 +103,52 @@ namespace AccessMod.Core
 
         private string Dice(List<DieState> dice) => Join(", ", dice.Select(Die));
 
+        private string Health(Fighter who, int change) => _strings.Get((change < 0 ? "health.takes" : "health.heals") + (who.IsYou ? "-you" : ""), Name(who), Math.Abs(change));
+
+        /// <summary>"plus 4 Weak", "Weak gone", or only the name of one that has no number.</summary>
+        private string Change(StatusShown status)
+        {
+            var name = _markup.Clean(status.Status);
+            if (status.Gone) return _strings.Get("status.gone", name);
+            return status.Change.HasValue && status.Change != 0 ? _strings.Get(status.Change > 0 ? "status.plus" : "status.minus", Math.Abs(status.Change.Value), name) : name;
+        }
+
         private string Preview(PreviewShown preview)
         {
             var parts = new List<string>();
             foreach (var o in preview.Outcomes)
             {
+                bool dies = !string.IsNullOrEmpty(o.DeathWord);
+                int change = o.Health.HasValue ? o.Health.Value - o.Before : 0;
                 var what = new List<string>();
-                if (!string.IsNullOrEmpty(o.DeathWord)) what.Add(_markup.Clean(o.DeathWord));
-                else if (o.Health.HasValue) what.Add(_strings.Get("preview.health", o.Health.Value));
-                var effects = o.Texts.Select(_markup.Clean).ToList();
+                if (dies) what.Add(_markup.Clean(o.DeathWord));
                 foreach (var status in o.Statuses)
                 {
-                    string name = _markup.Clean(status.Key), stacks = _markup.Clean(status.Value);
-                    // With none of it before, what is gained and what it comes to are the same thing.
-                    if (!effects.Contains(stacks + " " + name)) what.Add(Join(" ", new[] { name, stacks }));
+                    var text = Change(status);
+                    // Where there was none before, what is gained is also what it comes to.
+                    bool sum = !status.Gone && status.Change.HasValue && status.Now != status.Change;
+                    what.Add(sum ? _strings.Get("status.to", text, status.Now) : text);
                 }
-                what.AddRange(effects);
-                var text = Join(", ", what);
-                if (text.Length > 0) parts.Add(_strings.Get("preview.one", Name(o.Who), text));
+                foreach (var effect in o.Effects)
+                {
+                    var text = _markup.Clean(effect.Text);
+                    int space = text.IndexOf(' ');
+                    bool counted = int.TryParse(space < 0 ? text : text.Substring(0, space), out int amount);
+                    var name = counted && space > 0 ? text.Substring(space + 1) : text;
+                    bool said = effect.Kind == EffectKind.Damage ? dies || counted && amount == -change
+                        : effect.Kind == EffectKind.Heal ? counted && amount == change
+                        : o.Statuses.Exists(s => _markup.Clean(s.Status) == name && (!counted || s.Change == amount));
+                    if (!said) what.Add(counted && effect.Kind != EffectKind.Damage ? _strings.Get("status.plus", amount, name) : text);
+                }
+                if (!dies && change != 0) parts.Add(Join(", ", what.Prepend(_strings.Get("preview.after", Health(o.Who, change), o.Health))));
+                else if (what.Count > 0) parts.Add(_strings.Get("status.now", Name(o.Who), Join(", ", what)));
             }
-            foreach (var use in preview.Uses) parts.Add(_strings.Get(use.Value == 1 ? "preview.use" : "preview.uses", _markup.Clean(use.Key), use.Value));
+            foreach (var c in preview.Charges)
+            {
+                int by = Math.Abs(c.Change ?? 0);
+                var text = _strings.Get(c.Change < 0 ? "status.minus" : "status.plus", by, _strings.Get(by == 1 ? "preview.charge" : "preview.charges", "").Trim());
+                parts.Add(_strings.Get("status.now", _markup.Clean(c.Status), _strings.Get("status.to", text, c.Now)));
+            }
             parts.Add(_markup.Clean(preview.Note));
             var all = Join(". ", parts);
             return all.Length == 0 ? "" : _strings.Get("preview.line", all);
@@ -126,16 +156,18 @@ namespace AccessMod.Core
     }
 
     /// <summary>One hit reaches the screen as two things: a number that pops up, then the health bar moving. This makes them one line and
-    /// never loses a number that no bar follows. A status does the same: its count changes, then its name pops up.</summary>
+    /// never loses a number that no bar follows. A status does the same: its count changes, then its name pops up. A blocked hit says what was
+    /// blocked, and then the Block goes down.</summary>
     public sealed class HitMerger
     {
-        private readonly System.Func<string, string> _clean;
-        private readonly System.Action<SpeechEvent> _emit;
+        private readonly Func<string, string> _clean;
+        private readonly Action<SpeechEvent> _emit;
         private PopShown _number;
+        private BlockShown _block;
         private object _statusOf;
         private string _status;
 
-        public HitMerger(System.Func<string, string> clean, System.Action<SpeechEvent> emit)
+        public HitMerger(Func<string, string> clean, Action<SpeechEvent> emit)
         {
             _clean = clean;
             _emit = emit;
@@ -161,6 +193,23 @@ namespace AccessMod.Core
             if (health.Before != health.After) _emit(health);
         }
 
+        public void Block(BlockShown block)
+        {
+            Flush();
+            _block = block;
+        }
+
+        /// <summary>True when this is what a hit did to the Block, which is said with the hit.</summary>
+        /// <param name="sayLeft">Say what is left of it too.</param>
+        public bool Took(StatusShown status, bool sayLeft)
+        {
+            if (!status.IsBlock || _block == null || !Equals(_block.Who.Id, status.Who.Id)) return false;
+            _block.Broken = status.Gone;
+            if (sayLeft) _block.Left = status.Now;
+            Flush();
+            return true;
+        }
+
         public void Status(StatusShown status)
         {
             Flush();
@@ -169,9 +218,12 @@ namespace AccessMod.Core
             _emit(status);
         }
 
-        /// <summary>Anything else happened, so no health bar is coming for the number held.</summary>
+        /// <summary>Anything else happened, so nothing more is coming for what is held.</summary>
         public void Flush()
         {
+            var block = _block;
+            _block = null;
+            if (block != null) _emit(block);
             var number = _number;
             _number = null;
             if (number != null) _emit(number);

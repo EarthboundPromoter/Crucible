@@ -1,6 +1,6 @@
 # Crucible
 
-**Version 0.5.0 — early beta**
+**Version 0.6.0 — early beta**
 
 A screen-reader mod for **SpellRogue**. It speaks the menus, fights, map, shops
 and spell book through NVDA, JAWS or another screen reader (via
@@ -52,11 +52,11 @@ update Crucible or to uninstall it.
 The installer is not code-signed, so Windows may show "Windows protected your
 PC" when you run it. Choose More info, then Run anyway.
 
-**By hand.** Extract `Crucible-0.5.0.zip` from the same release into the game
+**By hand.** Extract `Crucible-0.6.0.zip` from the same release into the game
 folder, the one containing `SpellRogue.exe`. Merge folders if asked. If you
 already have BepInEx 5, extract only the `BepInEx\plugins\Crucible` folder.
 
-Either way, you'll hear "Crucible 0.5.0" when the game starts. Updating keeps
+Either way, you'll hear "Crucible 0.6.0" when the game starts. Updating keeps
 your settings.
 
 **Uninstalling.** Run the installer and choose Uninstall. It asks whether to
@@ -68,17 +68,20 @@ folder. If you use no other mods, you can also delete the `BepInEx` folder,
 ## How it works
 
 The arrows move through what's on screen, Tab jumps between groups, and Enter
-presses what you're on. The mod says what the game shows, when the game shows
-it, and gives no advice.
+presses what you're on. In a fight, left and right go along a row and up and
+down change rows: your run, you and the enemies, dice, spells, rituals,
+potions, and the turn buttons. The mod says what the game shows, when the game
+shows it, and gives no advice.
 
 - **Playing a die.** Press Enter on a die to pick it up, and you're taken to
-  your spells. Each says whether it takes that die and what it still needs:
-  "Roaring Embers, takes this die, 2 of 8 left, 2 of 3 uses". Press Enter to
-  place it. A number key places a die straight into that spell.
+  your spells. Each says whether that die is valid, what the spell does and
+  what it still needs: "1. Flame Hunger. Valid. Roll 2 dice, 1 through 3. 2
+  left. 3 of 3 charges". Press Enter to place it. A number key places a die
+  straight into that spell.
 - **Taking a die back.** With nothing in hand, press Enter on a spell to take
   back the last die you put in it, where the game allows that.
 - **Previews.** When the game shows what a spell would do, it's read as you
-  land on the spell or target: "Heart of the Forest: 81 health, 19 Damage".
+  land on the spell or target: "Heart of the Forest takes 19, 81 after".
 - **Turns** open with your dice and what each enemy is about to do. After that
   you hear what changes: hits, blocks, statuses, new dice and deaths.
 - **The map** is in rows, with the way ahead upwards. Each tile says what it
@@ -88,6 +91,9 @@ it, and gives no advice.
 - **The spell book** is where you arrange spells and spend shards. Press Enter
   on a spell to pick it up and on another slot to put it there. If you have
   shards to spend, a spell's upgrades are to its right.
+- **Cards.** Ctrl+Down and Ctrl+Up step through whatever you're on, one line at
+  a time: each effect of a spell, or an enemy's health, intents and statuses
+  with what they mean.
 - **Terms.** K explains the words on whatever you're on, such as Rupture or
   Depleted.
 
@@ -96,7 +102,8 @@ it, and gives no advice.
 | What it does | Key |
 |---|---|
 | Move | Arrows |
-| First, last | Home or Ctrl+Up, End or Ctrl+Down |
+| First, last in the row | Home, End |
+| Next, previous line of this card | Ctrl+Down, Ctrl+Up |
 | Next group, previous group | Tab, Shift+Tab |
 | Press, pick up or place a die, confirm a target | Enter |
 | Put a die down, cancel, close | Backspace |
@@ -108,11 +115,13 @@ it, and gives no advice.
 | **In a fight** | |
 | Place the held or focused die in spell 1 to 9 | 1 to 9 |
 | Enemy intents | I |
-| Your health and statuses | H |
+| Your Block | Ctrl+B |
+| Your rituals | Ctrl+R |
 | Your dice | V |
 | Repeat the preview | P |
 | Mark an enemy as the default target | M |
 | End the turn | E |
+| Reset the turn | Z |
 | **On the map** | |
 | Routes from this tile | R |
 | Previous, next tile that isn't a plain battle or event | Left bracket, Right bracket |
@@ -120,9 +129,14 @@ it, and gives no advice.
 | Mark a tile, so others say whether they lead to it | Slash |
 | **During a run** | |
 | Spell book | B |
+| Read spell 1 to 9 without moving | Ctrl+1 to Ctrl+9 |
+| Your health and statuses | H |
+| Your health alone | Ctrl+H |
+| Your gold | Ctrl+G |
 
-Two of the game's own keys still matter. Escape opens the pause menu or
-cancels, and Space ends the turn, so take care not to press it by habit.
+Escape is still the game's: it opens the pause menu or cancels. The game's use
+of Space and Enter to end the turn is switched off, so only E or the button
+does it.
 
 ## Settings
 
@@ -135,19 +149,21 @@ Changes apply the next time you start the game.
 
 Played with NVDA and working: starting and continuing a run, the first act
 through its boss, fights, potions, rewards, choosing spells and artifacts, the
-shop, the sanctuary, the spell book with its upgrades, and the options.
+shop, the sanctuary, the spell book with its upgrades, losing a run and its
+summary, and the options.
 
 Built but not yet heard in play:
 
-- everything past the start of the second act, and the end of a run;
+- everything past the start of the second act, and winning a run;
 - events and rituals;
+- the list of past runs, and your run read from beside an open window;
 - the map keys other than R;
 - any screen reader other than NVDA.
 
 Known rough spots:
 
-- The codex, run history, daily run and credits are read in a general way,
-  without anything made for them.
+- The codex, daily run and credits are read in a general way, with little made
+  for them.
 - Some artifacts take effect without being announced, and so do enemies
   changing places.
 - A button that has only a picture may be read as "button without a name".

@@ -19,6 +19,7 @@ namespace AccessMod.Core
         }
 
         public string Clean(string text) => _markup.Clean(text);
+        public List<string> Lines(string text) => _markup.Lines(text);
 
         public List<Message> Compose(SpeechEvent e)
         {
@@ -58,7 +59,7 @@ namespace AccessMod.Core
             if (focus.Count > 1) parts.Add(_strings.Get("position", focus.Index, focus.Count));
             // A line of text can be both the screen's heading and what is focused.
             var label = focus.Parts.Count > 0 ? parts[0] : null;
-            return Join(". ", Unrepeated(focus.Headings.Select(_markup.Clean)).Where(line => line != label).Append(Join(", ", parts)));
+            return Join(". ", Unrepeated(focus.Headings.Select(_markup.Clean)).Where(line => line != label).Append(Join(focus.Sentences ? ". " : ", ", parts)));
         }
 
         private string Passage(Passage passage) =>

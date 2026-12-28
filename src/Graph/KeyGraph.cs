@@ -60,7 +60,29 @@ namespace WrathAccess.UI.Graph
                 return false;
             }
             Reconcile(_current, _state);
+            LinkStops(_current, _state);
             return true;
+        }
+
+        /// <summary>Added for Crucible. Only where there is no way up or down already, so a stop's own rows come first.</summary>
+        private static void LinkStops(GraphRender render, GraphState state)
+        {
+            if (render.JoinedStops == null) return;
+            GraphNode above = null;
+            object aboveStop = null;
+            foreach (var stop in render.JoinedStops)
+            {
+                var landing = StopLanding(render, state, stop);
+                if (landing == null) continue;
+                foreach (var node in render.Order)
+                {
+                    if (above == null) break;
+                    if (Equals(node.StopKey, stop) && !node.Transitions.ContainsKey(GraphDir.Up)) node.Transitions[GraphDir.Up] = new Transition(above.Id);
+                    if (Equals(node.StopKey, aboveStop) && !node.Transitions.ContainsKey(GraphDir.Down)) node.Transitions[GraphDir.Down] = new Transition(landing.Id);
+                }
+                above = landing;
+                aboveStop = stop;
+            }
         }
 
         /// <summary>
@@ -96,21 +118,9 @@ namespace WrathAccess.UI.Graph
                     if (render.Nodes.TryGetValue(old, out structural)) resolved = structural.Id;
                 }
 
-                // Fallback: nearest survivor walking the previous order backward.
-                if (resolved == null && state.KeyOrder != null)
-                {
-                    int oldIndex = IndexOf(state.KeyOrder, old);
-                    if (oldIndex >= 0)
-                        for (int i = oldIndex; i >= 0; i--)
-                        {
-                            GraphNode survivor;
-                            if (render.Nodes.TryGetValue(state.KeyOrder[i], out survivor))
-                            {
-                                resolved = survivor.Id;
-                                break;
-                            }
-                        }
-                }
+                // Fallback (changed for Crucible): the nearest survivor of the same stop, before it and then after it. With the stop
+                // gone, the next stop that is left, and then the one before.
+                if (resolved == null && state.KeyOrder != null) resolved = Survivor(render, state, old);
             }
 
             // Nothing matched (or first render): the start node — but prefer the SELECTED member of its
@@ -125,6 +135,28 @@ namespace WrathAccess.UI.Graph
             state.CurKey = resolved;
             RememberStop(render, state, resolved);
             state.KeyOrder = ComputeOrder(render);
+            state.LastStops = new Dictionary<ControlId, object>();
+            foreach (var node in render.Order) state.LastStops[node.Id] = node.StopKey;
+        }
+
+        private static ControlId Survivor(GraphRender render, GraphState state, ControlId old)
+        {
+            int at = IndexOf(state.KeyOrder, old);
+            if (at < 0) return null;
+            object stop = null;
+            state.LastStops?.TryGetValue(old, out stop);
+            ControlId Find(int from, int step, bool sameStop)
+            {
+                for (int i = from; i >= 0 && i < state.KeyOrder.Count; i += step)
+                {
+                    var node = render.NodeAt(state.KeyOrder[i]);
+                    if (node == null) continue;
+                    if (!sameStop) return StopLanding(render, state, node.StopKey)?.Id ?? node.Id;
+                    if (Equals(node.StopKey, stop)) return node.Id;
+                }
+                return null;
+            }
+            return Find(at, -1, true) ?? Find(at, 1, true) ?? Find(at, 1, false) ?? Find(at, -1, false);
         }
 
         /// <summary>
@@ -209,7 +241,8 @@ namespace WrathAccess.UI.Graph
             return result;
         }
 
-        /// <summary>As far as possible in <paramref name="dir"/> (Home/End within a row or column).</summary>
+        /// <summary>As far as possible in <paramref name="dir"/> (Home/End within a row or column). Changed for Crucible: never out of
+        /// the stop, as arrows can cross stops here.</summary>
         public MoveResult MoveToEdge(GraphDir dir)
         {
             var result = default(MoveResult);
@@ -226,7 +259,7 @@ namespace WrathAccess.UI.Graph
                 Transition t;
                 if (!cur.Transitions.TryGetValue(dir, out t) || t == null) break;
                 var next = _current.NodeAt(t.Destination);
-                if (next == null || next == cur) break;
+                if (next == null || next == node || next == cur || !Equals(next.StopKey, node.StopKey)) break;
                 cur = next;
             }
 

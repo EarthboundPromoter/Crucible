@@ -46,8 +46,10 @@ namespace AccessMod
             Commands.Register("Down", "key:DownArrow", () => Move(GraphDir.Down), HasGraph).Walks = true;
             Commands.Register("Left", "key:LeftArrow", () => Sideways(-1), HasGraph).Walks = true;
             Commands.Register("Right", "key:RightArrow", () => Sideways(1), HasGraph).Walks = true;
-            Commands.Register("First", "key:Home, key:Ctrl+UpArrow", () => Edge(false), HasGraph).Walks = true;
-            Commands.Register("Last", "key:End, key:Ctrl+DownArrow", () => Edge(true), HasGraph).Walks = true;
+            Commands.Register("First", "key:Home", () => Edge(false), HasGraph).Walks = true;
+            Commands.Register("Last", "key:End", () => Edge(true), HasGraph).Walks = true;
+            Commands.Register("PreviousLine", "key:Ctrl+UpArrow", () => Line(-1), HasGraph);
+            Commands.Register("NextLine", "key:Ctrl+DownArrow", () => Line(1), HasGraph);
             Commands.Register("NextGroup", "key:Tab", () => Group(1), HasGraph).Walks = true;
             Commands.Register("PreviousGroup", "key:Shift+Tab", () => Group(-1), HasGraph).Walks = true;
             Commands.Register("Activate", "key:Enter, key:NumpadEnter", Activate, HasGraph);
@@ -88,6 +90,37 @@ namespace AccessMod
             Unselect();
             if (!_current.Graph.MoveStop(dir, true).Moved) SayAgain(false);
         }
+
+        private static int _line;
+        private static ControlId _lineOf;
+
+        /// <summary>Through the card of the focused thing, round and round. It starts at the name each time the focus comes to a thing. The
+        /// lines are read anew at each press, so they are never older than the screen.</summary>
+        private static void Line(int dir)
+        {
+            var node = Node;
+            if (!node.Id.Equals(_lineOf)) _line = 0;
+            _lineOf = node.Id;
+            var lines = node.Vtable.Lines?.Invoke() ?? node.Vtable.Announcements.Select(part => Speech.Clean(Read(part))).Where(text => text.Length > 0).ToList();
+            if (lines.Count == 0)
+            {
+                Speech.Notice("details.none");
+                return;
+            }
+            _line = ((Math.Min(_line, lines.Count - 1) + dir) % lines.Count + lines.Count) % lines.Count;
+            Reply(lines[_line]);
+        }
+
+        /// <summary>The answer to a key, in words that are finished.</summary>
+        public static void Reply(string text)
+        {
+            var reply = new Reply { EmptyKey = "details.none" };
+            reply.Lines.Add(new LineShown { Text = text });
+            Speech.Raise(() => reply);
+        }
+
+        /// <summary>All of a control's line, for reading it without going to it.</summary>
+        public static string Whole(NodeVtable control) => Composer.Join(control.Sentences ? ". " : ", ", control.Announcements.Select(part => Speech.Clean(Read(part))));
 
         private static void Activate()
         {
@@ -299,6 +332,7 @@ namespace AccessMod
 
             var from = _said;
             _said = node.Id;
+            _lineOf = null;
             LiveTexts.Clear();
             bool first = !_saidHeading;
             _saidHeading = true;
@@ -310,7 +344,7 @@ namespace AccessMod
             var before = from == null ? null : Render.NodeAt(from);
             Hook.Run("moved", () => Screen.Moved(before, node));
 
-            var landing = new FocusLanded { Waits = !Commands.JustUsed, Index = node.PositionIndex, Count = node.PositionCount };
+            var landing = new FocusLanded { Waits = !Commands.JustUsed, Sentences = node.Vtable.Sentences, Index = node.PositionIndex, Count = node.PositionCount };
             if (first) Hook.Run("heading", () => landing.Headings.AddRange(Screen.Heading()));
             foreach (var parent in entered) landing.Headings.Add(parent.Vtable.Announcements[0].Text());
             for (int i = 0; i < node.Vtable.Announcements.Count; i++)
@@ -318,6 +352,7 @@ namespace AccessMod
                 var part = node.Vtable.Announcements[i];
                 var text = Read(part);
                 if (part.Live) LiveTexts[i] = text;
+                if (part.Kind == Item.Body && !Settings.Speaks(Category.Detail)) continue;
                 (part.Kind == Item.After ? landing.After : landing.Parts).Add(text);
             }
             if (first && _backFrom != null && Equals(_backFrom, Screen.Key))
@@ -345,7 +380,7 @@ namespace AccessMod
             try { return part.Text() ?? ""; }
             catch (Exception e)
             {
-                var text = Screen.Name + ": " + e;
+                var text = Screen?.Name + ": " + e;
                 if (text != _lastReadError) Plugin.Log.LogError("[screen] a part could not be read, " + text);
                 _lastReadError = text;
                 return "";
