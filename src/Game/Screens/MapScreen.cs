@@ -5,6 +5,8 @@ using Wiz;
 using Wiz.CombatEffects;
 using Wiz.Enemies;
 using Wiz.Tooltips;
+using Wiz.UI;
+using Wiz.UserData;
 using Wiz.WorldMap;
 using Wiz.WorldMap.Data;
 using WrathAccess.UI.Graph;
@@ -17,6 +19,7 @@ namespace AccessMod
         private readonly GameSession _session;
         public readonly WorldMapHandler Map;
         private string _stood;
+        private bool _looked;
 
         public MapScreen(GameSession session)
         {
@@ -36,6 +39,20 @@ namespace AccessMod
         private bool Seen(GameplayTile tile) => tile.tileEntry != null && Map.fogHandler.IsTileVisible(tile);
         private bool Here(GameplayTile tile) => tile.coordinates == Map.State.wizardCoords;
         private bool Done(GameplayTile tile) => Map.State.GetTileCondition(tile.coordinates) != TileCondition.Default;
+
+        /// <summary>The tile the wizard stands on is dealt with, and the way ahead is open. The first tile of an act has nothing on it. The game
+        /// counts a move as soon as it is chosen, before the walk and what waits at its end.</summary>
+        private bool Settled => Map.MapData == null || Map.State.wizardCoords == Map.MapData.GetStartCoords()
+            || Map.State.GetTileCondition(Map.State.wizardCoords) != TileCondition.Default;
+
+        private bool _away;     // gone from the map into what waits on a tile
+
+        /// <summary>Between two windows of an event, and until the tile is marked as done, there is nothing to read here. A window slid aside to
+        /// look at the map is another matter.</summary>
+        public override bool Ready => !_away || Settled || Menus.I.GetTopPopup() != null;
+
+        public override void Left() => _away = !Settled;
+
         private static float X(GameplayTile tile) => tile.coordinates.ToWorldPosition().x;
 
         public override void Build(GraphBuilder b)
@@ -61,23 +78,25 @@ namespace AccessMod
                 foreach (var tile in rows[i]) b.Connect(ControlId.ForObject(tile), GraphDir.Up, ControlId.ForObject(Nearest(rows[i - 1], tile)));
             }
 
-            var next = Map.MapData.gameplayTiles.Where(t => Map.wizard.IsValidMove(t.coordinates)).OrderBy(X).FirstOrDefault()
+            bool settled = Settled;
+            var next = (settled ? Map.MapData.gameplayTiles.Where(t => Map.wizard.IsValidMove(t.coordinates)).OrderBy(X).FirstOrDefault() : null)
                 ?? Map.MapData.gameplayTiles.FirstOrDefault(Here);
             if (next != null) b.SetStart(ControlId.ForObject(next));
 
-            // After a move the place on the map is the new way ahead.
+            // Once the tile moved to is done, the place on the map is the new way ahead.
             var stands = Map.State.ActNumber + " " + Map.State.wizardCoords + " " + Map.State.movesTaken;
-            if (stands != _stood && next != null)
+            if (settled && stands != _stood && next != null)
             {
-                if (_stood != null) Host.FocusSoon(ControlId.ForObject(next));
+                if (_looked) Host.FocusSoon(ControlId.ForObject(next));
                 _stood = stands;
             }
+            _looked = true;
         }
 
         private static GameplayTile Nearest(List<GameplayTile> row, GameplayTile to) => row.OrderBy(t => System.Math.Abs(X(t) - X(to))).First();
 
-        private Item Tile(GameplayTile tile) => new Item(() => Seen(tile) ? tile.tileEntry.NameLoc.Get() : S("map.hidden"))
-            .Live(() => Here(tile) ? S("map.here") : Done(tile) ? S("map.done") : Map.wizard.IsValidMove(tile.coordinates) ? S("map.reachable") : Far(tile))
+        private Item Tile(GameplayTile tile) => new Item(() => Seen(tile) ? NameOf(tile) : S("map.hidden"))
+            .Live(() => Here(tile) ? S("map.here") : Done(tile) ? S("map.done") : Settled && Map.wizard.IsValidMove(tile.coordinates) ? S("map.reachable") : Far(tile))
             .With(() => _marks.Contains(tile) ? S("map.marked") : null)
             .With(() => Fixed(tile))
             .With(() => LeadsTo(tile))
@@ -86,6 +105,13 @@ namespace AccessMod
             .Then(() => Text(tile).FirstOrDefault()?.Body)
             .Details(() => Text(tile).Skip(1))
             .Press(() => Go(tile));
+
+        private string NameOf(GameplayTile tile) => Glows(tile) ? S("map.glowing", tile.tileEntry.NameLoc.Get()) : tile.tileEntry.NameLoc.Get();
+
+        /// <summary>A tile on the way to the fourth act is drawn with a glow until it is done: an event always, anything else only once the
+        /// player has True Sight. The same test as in the game's MapGridHandler, where beatAct4 is what it calls True Sight.</summary>
+        private bool Glows(GameplayTile tile) => tile.hasTrueEndingContent && Seen(tile) && !Done(tile)
+            && (tile.tileEntry.tileFlag == TileFlag.RandomEvent || User.Profile.profileData.progress.beatAct4);
 
         /// <summary>What hovering over the tile would show. The game shows it only for tiles that are out of the fog and not yet done.</summary>
         private List<Passage> Text(GameplayTile tile) =>
@@ -106,7 +132,7 @@ namespace AccessMod
         private string Numbered(GameplayTile tile)
         {
             var row = Row(tile.layer);
-            return row.Count < 2 ? tile.tileEntry.NameLoc.Get() : S("map.numbered", tile.tileEntry.NameLoc.Get(), row.IndexOf(tile) + 1);
+            return row.Count < 2 ? NameOf(tile) : S("map.numbered", NameOf(tile), row.IndexOf(tile) + 1);
         }
 
         private List<GameplayTile> Row(int layer) => Map.MapData.gameplayTiles.Where(t => t.layer == layer).OrderBy(X).ToList();
@@ -195,7 +221,7 @@ namespace AccessMod
             var stand = Stand;
             if (stand == null) return;
             var routes = Look(out var spots);
-            var points = Map.MapData.gameplayTiles.Where(t => t.layer > stand.layer && Seen(t) && IsPoint(t)
+            var points = Map.MapData.gameplayTiles.Where(t => t.layer > stand.layer && Seen(t) && (IsPoint(t) || Glows(t))
                 && (_allPoints || routes.Between(spots[stand], spots[t]) == Reach.Yes)).OrderBy(t => t.layer).ThenBy(X).ToList();
             var at = Focused ?? stand;
             int Side(GameplayTile t) => t.layer != at.layer ? t.layer.CompareTo(at.layer) : X(t).CompareTo(X(at));
@@ -245,7 +271,7 @@ namespace AccessMod
             var ahead = _marks.Where(m => m.layer > tile.layer).OrderBy(m => m.layer).ThenBy(X).ToList();
             bool Leads(GameplayTile from, GameplayTile to) => routes.Between(spots[from], spots[to]) == Reach.Yes;
             string Names(List<GameplayTile> marks) => string.Join(", ", marks.Select(m =>
-                _marks.Count(o => o.tileEntry == m.tileEntry) > 1 ? m.tileEntry.NameLoc.Get() + " " + Ahead(m) : m.tileEntry.NameLoc.Get()));
+                _marks.Count(o => o.tileEntry == m.tileEntry) > 1 ? NameOf(m) + " " + Ahead(m) : NameOf(m)));
             var toward = ahead.Where(m => Leads(tile, m)).ToList();
             var away = ahead.Where(m => !Leads(tile, m) && row.Any(t => Leads(t, m))).ToList();
             return Composer.Join(", ", new[]

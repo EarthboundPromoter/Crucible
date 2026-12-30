@@ -1,6 +1,6 @@
 # Crucible
 
-**Version 0.6.0 — early beta**
+**Version 0.6.1 — early beta**
 
 A screen-reader mod for **SpellRogue**. It speaks the menus, fights, map, shops
 and spell book through NVDA, JAWS or another screen reader (via
@@ -52,11 +52,11 @@ update Crucible or to uninstall it.
 The installer is not code-signed, so Windows may show "Windows protected your
 PC" when you run it. Choose More info, then Run anyway.
 
-**By hand.** Extract `Crucible-0.6.0.zip` from the same release into the game
+**By hand.** Extract `Crucible-0.6.1.zip` from the same release into the game
 folder, the one containing `SpellRogue.exe`. Merge folders if asked. If you
 already have BepInEx 5, extract only the `BepInEx\plugins\Crucible` folder.
 
-Either way, you'll hear "Crucible 0.6.0" when the game starts. Updating keeps
+Either way, you'll hear "Crucible 0.6.1" when the game starts. Updating keeps
 your settings.
 
 **Uninstalling.** Run the installer and choose Uninstall. It asks whether to
@@ -75,9 +75,9 @@ shows it, and gives no advice.
 
 - **Playing a die.** Press Enter on a die to pick it up, and you're taken to
   your spells. Each says whether that die is valid, what the spell does and
-  what it still needs: "1. Flame Hunger. Valid. Roll 2 dice, 1 through 3. 2
-  left. 3 of 3 charges". Press Enter to place it. A number key places a die
-  straight into that spell.
+  what it still needs: "1. Flame Hunger. Valid. Roll 2 dice, 1 through 3.
+  Countdown 2. 3 of 3 charges". Press Enter to place it. A number key places
+  a die straight into that spell.
 - **Taking a die back.** With nothing in hand, press Enter on a spell to take
   back the last die you put in it, where the game allows that.
 - **Previews.** When the game shows what a spell would do, it's read as you
@@ -88,9 +88,10 @@ shows it, and gives no advice.
   is, whether you can go there and what it leads to. R sums up the routes from
   a tile: "Elite Battle 0 to 2, Shop 1 to 2". Nothing hidden by the fog is
   given away.
-- **The spell book** is where you arrange spells and spend shards. Press Enter
-  on a spell to pick it up and on another slot to put it there. If you have
-  shards to spend, a spell's upgrades are to its right.
+- **The spell book** is where you arrange spells and spend shards. Your
+  equipped spells are in a row, with your inventory in a row below. Press Enter
+  on a spell for a menu: move it, buy an upgrade, or disenchant it for the
+  price it names. To move it, go to any slot in either row and press Enter.
 - **Cards.** Ctrl+Down and Ctrl+Up step through whatever you're on, one line at
   a time: each effect of a spell, or an enemy's health, intents and statuses
   with what they mean.
@@ -149,13 +150,14 @@ Changes apply the next time you start the game.
 
 Played with NVDA and working: starting and continuing a run, the first act
 through its boss, fights, potions, rewards, choosing spells and artifacts, the
-shop, the sanctuary, the spell book with its upgrades, losing a run and its
-summary, and the options.
+shop, the sanctuary, events, the spell book with its upgrades and its menu,
+losing a run and its summary, and the options.
 
 Built but not yet heard in play:
 
 - everything past the start of the second act, and winning a run;
-- events and rituals;
+- rituals;
+- the glow on map tiles that lead to act 4;
 - the list of past runs, and your run read from beside an open window;
 - the map keys other than R;
 - any screen reader other than NVDA.

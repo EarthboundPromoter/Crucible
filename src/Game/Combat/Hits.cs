@@ -107,7 +107,7 @@ namespace AccessMod
         {
             private static void Postfix(PopText popText) => Hook.Run("pop text", () =>
             {
-                if (popText == null) return;
+                if (popText == null || _goldTold == Time.frameCount && IsGold(popText.text)) return;
                 bool warning = popText.config == AbstractDataTable<UiTable>.I.popTexts.warningConfig;
                 bool answers = warning && Commands.JustUsed;
                 Speech.Raise(() => new TextShown { Category = warning ? Category.Warning : Category.Announcement, Text = Counted(popText.text), AnswersKeyPress = answers });
@@ -120,9 +120,41 @@ namespace AccessMod
             var shown = Texts.Brackets(text);
             if (shown == null || !Speech.Clean(shown).Any(char.IsDigit) || Speech.Clean(shown).Split(' ').Length > 2) return shown;
             var colors = AbstractDataTable<ColorsTable>.I;
-            bool In(Color color) => text.StartsWith("<color=#" + ColorUtility.ToHtmlStringRGBA(color) + ">", StringComparison.Ordinal);
-            if (In(colors.healColor) || In(colors.damageColor)) return Plugin.Strings.Get("pop.health", Speech.Clean(shown));
-            return In(new Color(1f, 0.96f, 0.3f)) ? Plugin.Strings.Get("pop.gold", Speech.Clean(shown)) : shown;
+            if (In(text, colors.healColor) || In(text, colors.damageColor)) return Plugin.Strings.Get("pop.health", Speech.Clean(shown));
+            return IsGold(text) ? Plugin.Strings.Get("pop.gold", Speech.Clean(shown)) : shown;
+        }
+
+        private static bool In(string text, Color color) =>
+            text != null && text.StartsWith("<color=#" + ColorUtility.ToHtmlStringRGBA(color) + ">", StringComparison.Ordinal);
+
+        private static bool IsGold(string text) => In(text, new Color(1f, 0.96f, 0.3f));
+
+        // ---- gold and shards ----
+
+        private static int _goldTold = -1;
+
+        private static void Gained(string text) => Speech.Raise(() => new TextShown { Category = Category.Announcement, Text = text });
+
+        /// <summary>Gold flies to its counter wherever it comes from. Only for some of it a number pops up too, in the same frame after this, and
+        /// that number is then not said.</summary>
+        [HarmonyPatch(typeof(CurrencyGainAnimator), nameof(CurrencyGainAnimator.AnimateGoldGain))]
+        private static class GoldGained
+        {
+            private static void Postfix(int addition) => Hook.Run("gold", () =>
+            {
+                if (addition <= 0) return;
+                _goldTold = Time.frameCount;
+                Gained(Plugin.Strings.Get("pop.gold", Speech.Clean("+" + addition)));
+            });
+        }
+
+        [HarmonyPatch(typeof(CurrencyGainAnimator), nameof(CurrencyGainAnimator.AnimateShardsGain))]
+        private static class ShardsGained
+        {
+            private static void Postfix(int addition) => Hook.Run("shards", () =>
+            {
+                if (addition > 0) Gained(Plugin.Strings.Get("status.plus", addition, Plugin.Strings.Get(addition == 1 ? "panel.shard" : "panel.shards")));
+            });
         }
 
         [HarmonyPatch(typeof(EffectStacksChangeOutcome), nameof(EffectStacksChangeOutcome.DoRun))]

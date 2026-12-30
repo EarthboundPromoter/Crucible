@@ -16,7 +16,7 @@ namespace AccessMod.Core
         public int Value;                       // what that die shows
     }
 
-    /// <summary>What a spell needs, with what it has already: "8 left, max", "needs pair, any", "has 4, needs 4 exact".</summary>
+    /// <summary>What a spell needs, with what it has already: "Countdown 8, max", "needs pair, any", "has 4, needs 4 exact".</summary>
     public sealed class SlotWording
     {
         private readonly Strings _strings;

@@ -117,11 +117,11 @@ static class Program
         Slot Any() => new Slot(); Slot In(int lo, int hi) => new Slot { Min = lo, Max = hi };
         Slot Held(int v) => new Slot { Holds = v.ToString(), Value = v };
         Slot Down(int left, int full) => new Slot { IsCountdown = true, Left = left, Full = full };
-        Is("untouched countdown", "8 left, max", Tell(new[] { Down(8, 8) }));
-        Is("countdown", "3 left", Tell(new[] { Down(3, 8) }));
-        Is("countdown with its max", "3 left, 8 max", Tell(new[] { Down(3, 8) }, max: true));
-        Is("untouched, max on", "8 left, max", Tell(new[] { Down(8, 8) }, max: true));
-        Is("over its max", "10 left", Tell(new[] { Down(10, 8) }));
+        Is("untouched countdown", "Countdown 8, max", Tell(new[] { Down(8, 8) }));
+        Is("countdown", "Countdown 3", Tell(new[] { Down(3, 8) }));
+        Is("countdown with its max", "Countdown 3, 8 max", Tell(new[] { Down(3, 8) }, max: true));
+        Is("untouched, max on", "Countdown 8, max", Tell(new[] { Down(8, 8) }, max: true));
+        Is("over its max", "Countdown 10", Tell(new[] { Down(10, 8) }));
         Is("filled", null, Tell(new[] { Down(0, 8) }));
         Is("exact", "needs 2 exact", Tell(new[] { In(2, 2) }));
         Is("range", "needs 3 through 6", Tell(new[] { In(3, 6) }));
@@ -165,9 +165,9 @@ static class Program
         Is("heading, place and longer text", "Focus!: Dice. die 4, 1 of 3 | Detail: Long text", Say(landing));
         landing.Waits = true;
         Is("the game's own move cuts nothing", "Focus: Dice. die 4, 1 of 3 | Detail: Long text", Say(landing));
-        var card = Focus("1. Flame Hunger", "", "Valid", "Roll 2 dice, 1 through 3", "2 left", "3 of 3 charges");
+        var card = Focus("1. Flame Hunger", "", "Valid", "Roll 2 dice, 1 through 3", "Countdown 2", "3 of 3 charges");
         card.Sentences = true;
-        Is("a card", "Focus!: 1. Flame Hunger. Valid. Roll 2 dice, 1 through 3. 2 left. 3 of 3 charges", Say(card));
+        Is("a card", "Focus!: 1. Flame Hunger. Valid. Roll 2 dice, 1 through 3. Countdown 2. 3 of 3 charges", Say(card));
         Is("changed part", "Focus!: held", Say(new PartChanged { Text = "held", AnswersKeyPress = true }));
         Is("no details", "Review!: nothing more", Say(new Details()));
         var details = new Details();

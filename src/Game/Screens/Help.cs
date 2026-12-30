@@ -51,7 +51,7 @@ namespace AccessMod
         private static int _escaped = -1;
 
         /// <summary>Escape is for a list of ours, or has just closed one. Whatever else of the game's hears the key this frame must leave it.</summary>
-        public static bool TakesEscape => IsOpen || DetailsList.Open != null || _escaped == Time.frameCount;
+        public static bool TakesEscape => IsOpen || DetailsList.Open != null || SpellMenu.IsOpen || _escaped == Time.frameCount;
 
         /// <summary>The spell book closes on Escape by its own hearing, besides the two below.</summary>
         [HarmonyPatch(typeof(SpellBookControls), nameof(SpellBookControls.Update))]
@@ -60,7 +60,7 @@ namespace AccessMod
             private static bool Prefix() => !(TakesEscape && Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame);
         }
 
-        /// <summary>Escape closes this list, or the details. The game cannot see them, and would open its pause menu behind it. It has two ways of
+        /// <summary>Escape closes this list, the details or the menu of a spell. The game cannot see them, and would open its pause menu behind it. It has two ways of
         /// hearing the key and may use both in one frame.</summary>
         [HarmonyPatch(typeof(InputController))]
         private static class GameEscape
@@ -73,10 +73,11 @@ namespace AccessMod
 
             private static bool Allowed()
             {
-                if (IsOpen || DetailsList.Open != null)
+                if (IsOpen || DetailsList.Open != null || SpellMenu.IsOpen)
                 {
                     if (IsOpen) Instance.Back();
-                    else DetailsList.Close();
+                    else if (DetailsList.Open != null) DetailsList.Close();
+                    else SpellMenu.Close();
                     _escaped = Time.frameCount;
                 }
                 return _escaped != Time.frameCount;

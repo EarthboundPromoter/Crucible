@@ -368,12 +368,16 @@ namespace WrathAccess.UI.Graph
             }
         }
 
+        /// <summary>Added for Crucible: nothing on this screen says "n of m".</summary>
+        public bool Unnumbered;
+
         // Auto-stamp "n of m" positions the way the old containers did: a multi-item row's members are
         // positioned within their ROW (a bar); single-item-row nodes among the siblings sharing their
         // (parent, stop) — the vertical list/tree level arrows actually traverse. Raw/grid nodes get
         // none. Announced only when m > 1 (a lone button reads no position).
         private void StampPositions()
         {
+            if (Unnumbered) return;
             var groups = new Dictionary<object, List<GraphNode>>();
             var keys = new List<object>();
             foreach (var row in _rows)

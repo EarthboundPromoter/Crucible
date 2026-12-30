@@ -173,6 +173,9 @@ namespace AccessMod
             _said = null;
         }
 
+        /// <summary>When the list of ours that is up has gone, what the player was on under it is read in full, as it has changed.</summary>
+        public static void ReadUnder() => _whole = true;
+
         /// <summary>Goes there and reads it in full, also when the player is on it already. False when it isn't there.</summary>
         public static bool Read(ControlId id)
         {
@@ -238,7 +241,11 @@ namespace AccessMod
         {
             bool over = screen.IsOverlay;
             _backFrom = _current != null && _current.Screen.IsOverlay ? _under : null;
-            if (over) _under = _current?.Screen.Key;
+            if (over)
+            {
+                _under = _current?.Screen.Key;
+                _whole = false;
+            }
             if (_current != null) Leave(over);
             if (!Places.TryGetValue(screen.Key, out var place))
             {
@@ -260,6 +267,7 @@ namespace AccessMod
         }
 
         private static object _under;       // what an overlay lies over
+        private static bool _whole;         // what is under it is to be read in full
         private static object _backFrom;    // the screen an overlay has just gone from
 
         private static void Leave(bool covered = false)
@@ -359,7 +367,10 @@ namespace AccessMod
             {
                 // Back from a list of ours: only what the player is on again, as all of it was heard before.
                 var label = landing.Parts.FirstOrDefault(part => part.Length > 0);
-                Speech.RaiseLast(() => new FocusLanded { Parts = { label } });
+                landing.Headings.Clear();
+                if (_whole) Speech.RaiseLast(() => landing);
+                else Speech.RaiseLast(() => new FocusLanded { Parts = { label } });
+                _whole = false;
                 _backFrom = null;
                 return;
             }

@@ -25,7 +25,7 @@ namespace AccessMod
         public static Screen Pick()
         {
             if (HelpScreen.IsOpen) return HelpScreen.Instance;
-            return DetailsList.Over(Under());
+            return DetailsList.Over(SpellMenu.Over(Under()));
         }
 
         private static Screen Under()
@@ -107,6 +107,12 @@ namespace AccessMod
             get
             {
                 if (_popup is RewardPopup rewards) return Texts.Shown(Skip.Of(rewards));
+                // What was found can be taken once it has come up. Until then its button is off.
+                if (_popup is ChooseRewardPopup found)
+                {
+                    var things = found.GetComponentsInChildren<RewardGizmo>(false);
+                    return things.Length == 0 || things.Any(t => t.RewardButton.interactable);
+                }
                 var picks = _popup.GetComponentsInChildren<ItemSelectGizmo>(false);
                 return picks.Length == 0 || picks.Any(p => p.pickButton != null && p.pickButton.IsInteractable());
             }
@@ -129,6 +135,7 @@ namespace AccessMod
 
         public override void Build(GraphBuilder b)
         {
+            b.Unnumbered = _popup is RewardPopup;
             var setup = (_popup as ITabsUi)?.Tabs;
             var tabs = setup?.tabButtons;
             Reader.Build(b, _popup, Reachable(), tabs?.Where(t => t.button != null).Select(t => (Selectable)t.button.button).ToList(),

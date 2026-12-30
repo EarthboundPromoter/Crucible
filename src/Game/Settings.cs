@@ -34,7 +34,7 @@ namespace AccessMod
             _previewOnFocus = config.Bind("Combat", "PreviewOnFocus", true,
                 "While a die is held, say the preview the game draws for the spell you land on. When false, only the preview key says it.");
             _countdownMax = config.Bind("Combat", "AlwaysSayCountdownMax", false,
-                "Say what a countdown starts from also after it has gone down: 3 left, 8 max. When false, only 3 left.");
+                "Say what a countdown starts from also after it has gone down: Countdown 3, 8 max. When false, only Countdown 3.");
             _blockLeft = config.Bind("Combat", "SayBlockLeft", false,
                 "After each blocked hit, say how much Block is left: You block 5, 5 left. The Block key says it at any time.");
         }

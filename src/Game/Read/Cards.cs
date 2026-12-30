@@ -36,6 +36,7 @@ namespace AccessMod
         private static readonly Member<SpellGizmo, TMP_Text> SpellName = new Member<SpellGizmo, TMP_Text>("nameLabel");
         private static readonly Member<SpellGizmo, TMP_Text> SpellType = new Member<SpellGizmo, TMP_Text>("cardTypeLabel");
         private static readonly Member<SpellGizmo, SpellLevelBox> SpellLevel = new Member<SpellGizmo, SpellLevelBox>("levelBox");
+        private static readonly Member<SpellGizmo, TooltipSupplier> SpellRarity = new Member<SpellGizmo, TooltipSupplier>("rarityTooltip");
         private static readonly Member<SpellLevelBox, GameObject[]> LevelGems = new Member<SpellLevelBox, GameObject[]>("levelGems");
         private static readonly Member<DiceSlotsBox, GameObject> EqualsSign = new Member<DiceSlotsBox, GameObject>("equalsSign");
         private static readonly Member<DiceSlotGizmo, TMP_Text> SlotLabel = new Member<DiceSlotGizmo, TMP_Text>("valueRestrictionLabel");
@@ -161,7 +162,10 @@ namespace AccessMod
         {
             // What the terms in its text mean, then how its parts work, then what kind of spell it is.
             foreach (var passage in Texts.Tooltips(spell.effectTooltip)) yield return passage;
-            var facts = new List<string> { Texts.Of(SpellType.Of(spell)) };
+            // The game shows the rarity as the colour of the name, and as the title of a tooltip that says no more than that it is the rarity.
+            var tips = SpellRarity.Of(spell)?.GetTooltips();
+            var rarity = tips == null ? null : Texts.Tooltips(tips).FirstOrDefault()?.Title;
+            var facts = new List<string> { Texts.Of(SpellType.Of(spell)), rarity };
             var gems = LevelGems.Of(SpellLevel.Of(spell));
             if (gems != null)
             {
@@ -169,7 +173,8 @@ namespace AccessMod
                 if (lit > 0) facts.Add(S("item.level", lit));
             }
             facts.AddRange(Bonuses(spell));
-            foreach (var passage in Texts.TooltipsUnder(spell)) yield return passage;
+            foreach (var passage in Texts.TooltipsUnder(spell))
+                if (rarity == null || passage.Title != rarity) yield return passage;
             yield return new Passage(null, Composer.Join(". ", facts.Select(Speech.Clean)));
         }
 

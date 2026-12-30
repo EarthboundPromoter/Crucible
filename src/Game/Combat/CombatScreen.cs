@@ -15,7 +15,7 @@ namespace AccessMod
         public readonly FightBoard Board;
         private readonly TurnWatch _turns;
         private Dice _lastDie;
-        private bool _begun, _walked;
+        private bool _begun;
 
         public CombatScreen(CombatHandler combat)
         {
@@ -27,6 +27,9 @@ namespace AccessMod
         public override object Key => Combat;
         public override string Name => "Combat";
 
+        /// <summary>The board is up before the first dice are, and is read once the game hands it over.</summary>
+        public override bool Ready => _turns.Begun || Combat.AllowInput;
+
         public Dice FocusedDie => Host.Screen == this ? Host.Node?.Id.Reference as Dice : null;
         public Spell FocusedSpell => Host.Screen == this ? Host.Node?.Id.Reference as Spell : null;
         public Enemy FocusedEnemy => Host.Screen == this ? Host.Node?.Id.Reference as Enemy : null;
@@ -36,11 +39,12 @@ namespace AccessMod
             _turns.Look();
 
             Board.Build(b);
-            // The board can be up before the first dice are. The way in is by them, unless the player has gone elsewhere meanwhile.
+            // The way in is by the dice.
             if (_begun || !_turns.Begun) return;
             _begun = true;
             var first = Fighters.Dice(Combat).FirstOrDefault();
-            if (first != null && !_walked) Host.FocusSoon(ControlId.ForObject(first));
+            if (first == null) Signals.Changed("fight begun");
+            else Host.FocusSoon(ControlId.ForObject(first));
         }
 
         /// <summary>While a die is held the game marks the spells that would take it.</summary>
@@ -108,7 +112,6 @@ namespace AccessMod
         /// <summary>Asks for the drawing the mouse would get by resting on the same thing.</summary>
         public override void Moved(GraphNode from, GraphNode to)
         {
-            if (from != null && Commands.JustUsed) _walked = true;
             switch (from?.Id.Reference)
             {
                 case Spell spell: Previews.OnSpell(spell, null, false); break;
